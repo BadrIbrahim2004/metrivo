@@ -5,9 +5,10 @@ import {
   Injectable,
 } from '@nestjs/common'
 import { Prisma } from '@prisma/client'
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { isEmail } from 'class-validator'
 import { normalizeEmail } from './auth/email-normalization'
+import { hashPassword } from './auth/password-hashing'
 import { PrismaService } from './prisma.service'
 import { writePlatformAudit } from './platform-audit-log'
 import { PLATFORM_OWNER_ROLE_KEY } from './platform-role.constants'
@@ -15,22 +16,23 @@ import { PLATFORM_OWNER_ROLE_KEY } from './platform-role.constants'
 const NAME_MAX = 200
 const DEFAULT_TRIAL_DAYS = 14
 const MAX_TRIAL_DAYS = 90
-// Matches the invitation system TTL so acceptance windows stay consistent.
-const INVITATION_TTL_MILLISECONDS = 72 * 60 * 60 * 1000
+const USERNAME_PATTERN = /^[a-z0-9._-]{3,32}$/
 
 export interface CreateTenantInput {
   tenantName: string
   branchName: string
   ownerEmail: string
+  ownerUsername: string
+  ownerPassword: string
   trialDays?: number
+  moduleKeys?: string[]
 }
 
 export interface CreatedTenantOnboarding {
   tenantId: string
   branchId: string
   ownerEmail: string
-  invitationToken: string
-  invitationExpiresAt: Date
+  ownerUsername: string
   trialDays: number | null
   subscriptionStatus: 'TRIAL' | 'NONE'
 }
@@ -61,6 +63,30 @@ export class TenantOnboardingService {
     ) {
       throw new BadRequestException('A valid owner email address is required')
     }
+    const ownerUsername = input?.ownerUsername?.trim().toLowerCase() ?? ''
+    if (!USERNAME_PATTERN.test(ownerUsername)) {
+      throw new BadRequestException(
+        'Owner username must be 3-32 letters, numbers, dots, underscores or hyphens',
+      )
+    }
+    const ownerPassword = typeof input.ownerPassword === 'string'
+      ? input.ownerPassword
+      : ''
+    if (ownerPassword.length < 12 || ownerPassword.length > 128) {
+      throw new BadRequestException(
+        'Password must contain between 12 and 128 characters',
+      )
+    }
+    const moduleKeys = input.moduleKeys ?? ['cashier']
+    if (
+      !Array.isArray(moduleKeys) ||
+      moduleKeys.length === 0 ||
+      moduleKeys.length > 20 ||
+      moduleKeys.some((key) => typeof key !== 'string' || !/^[a-z0-9_-]{2,80}$/.test(key)) ||
+      new Set(moduleKeys).size !== moduleKeys.length
+    ) {
+      throw new BadRequestException('Select between 1 and 20 unique feature modules')
+    }
     const trialDays =
       input.trialDays === undefined || input.trialDays === null
         ? DEFAULT_TRIAL_DAYS
@@ -71,9 +97,6 @@ export class TenantOnboardingService {
       )
     }
 
-    const invitationToken = randomBytes(32).toString('base64url')
-    const tokenHash = createHash('sha256').update(invitationToken, 'utf8').digest('hex')
-    const invitationExpiresAt = new Date(Date.now() + INVITATION_TTL_MILLISECONDS)
     const trialEndsAt = trialDays > 0
       ? new Date(Date.now() + trialDays * 86_400_000)
       : null
@@ -91,16 +114,31 @@ export class TenantOnboardingService {
       if (duplicateTenant[0]) {
         throw new ConflictException('A tenant with this name already exists')
       }
-      // An existing account would make the invitation un-acceptable (the
-      // acceptance flow only creates new accounts), so refuse early with a
-      // clear conflict instead of an unusable invitation.
       const existingAccount = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM "User" WHERE "emailNormalized" = ${emailNormalized}
+        SELECT id FROM "User"
+        WHERE "emailNormalized" = ${emailNormalized}
+           OR username = ${ownerUsername}
+        LIMIT 1
       `
       if (existingAccount[0]) {
         throw new ConflictException(
-          'An account already exists with this email; invitations require a new account',
+          'An account already exists with this email or username',
         )
+      }
+
+      const modules = await tx.$queryRaw<Array<{
+        key: string
+        name: string
+        monthlyPrice: string
+      }>>`
+        SELECT key, name, "monthlyPrice"::text AS "monthlyPrice"
+        FROM "PlatformModule"
+        WHERE key = ANY(${moduleKeys}::text[])
+          AND "isActive" = TRUE
+          AND "isAvailable" = TRUE
+      `
+      if (modules.length !== moduleKeys.length) {
+        throw new BadRequestException('One or more selected feature modules are unavailable')
       }
 
       const tenantId = randomUUID()
@@ -131,32 +169,62 @@ export class TenantOnboardingService {
         FROM "TenantPermission" tp
       `
 
-      // permissionsHash must match the invitation acceptance flow exactly:
-      // sha256 over the JSON of the sorted permission keys.
-      const permissionKeyRows = await tx.$queryRaw<Array<{ key: string }>>`
-        SELECT tp.key FROM "TenantRolePermission" trp
-        JOIN "TenantPermission" tp ON tp.id = trp."permissionId"
-        WHERE trp."roleId" = ${roleId}
-      `
-      const permissionKeys = permissionKeyRows
-        .map((row) => row.key)
-        .sort()
-      const rolePermissionsHash = createHash('sha256')
-        .update(JSON.stringify(permissionKeys), 'utf8')
-        .digest('hex')
-
-      // No membership is pre-created: the existing, hardened invitation
-      // acceptance flow creates the user account and the ACTIVE membership
-      // with the assigned role when the owner accepts with their own password.
-      await tx.$executeRaw`
-        INSERT INTO "TenantInvitation"
-          ("id", "tokenHash", "email", "emailNormalized", "tenantId", "roleId",
-           "rolePermissionsHash", "invitedByUserId", "branchId", "createdAt", "expiresAt")
+      const passwordHash = await hashPassword(ownerPassword)
+      const userId = randomUUID()
+      const userInsert = await tx.$queryRaw<Array<{ id: string }>>`
+        INSERT INTO "User"
+          (id, email, "emailNormalized", username, "passwordHash", status,
+           "createdAt", "updatedAt")
         VALUES (
-          ${randomUUID()}, ${tokenHash}, ${ownerEmailRaw}, ${emailNormalized},
-          ${tenantId}, ${roleId}, ${rolePermissionsHash},
-          ${actorUserId}, ${branchId}, CURRENT_TIMESTAMP, ${invitationExpiresAt}
+          ${userId},
+          ${emailNormalized},
+          ${emailNormalized},
+          ${ownerUsername},
+          ${passwordHash},
+          'ACTIVE',
+          CURRENT_TIMESTAMP,
+          CURRENT_TIMESTAMP
         )
+        ON CONFLICT DO NOTHING
+        RETURNING id
+      `
+      if (!userInsert[0]) {
+        throw new ConflictException(
+          'An account already exists with this email or username',
+        )
+      }
+      const membershipId = randomUUID()
+      await tx.$executeRaw`
+        INSERT INTO "TenantMembership"
+          (id, "userId", "tenantId", status, "branchAccessMode",
+           "createdAt", "updatedAt")
+        VALUES (
+          ${membershipId},
+          ${userId},
+          ${tenantId},
+          'ACTIVE',
+          'ALL_BRANCHES'::"BranchAccessMode",
+          CURRENT_TIMESTAMP,
+          CURRENT_TIMESTAMP
+        )
+      `
+      await tx.$executeRaw`
+        INSERT INTO "MembershipRole"
+          (id, "membershipId", "tenantId", "roleId", "createdAt", "updatedAt")
+        VALUES (
+          ${randomUUID()},
+          ${membershipId},
+          ${tenantId},
+          ${roleId},
+          CURRENT_TIMESTAMP,
+          CURRENT_TIMESTAMP
+        )
+      `
+      await tx.$executeRaw`
+        INSERT INTO "BranchMembership"
+          (id, "membershipId", "tenantId", "branchId", "createdAt")
+        VALUES
+          (${randomUUID()}, ${membershipId}, ${tenantId}, ${branchId}, CURRENT_TIMESTAMP)
       `
 
       if (trialDays > 0) {
@@ -175,12 +243,21 @@ export class TenantOnboardingService {
         await tx.$executeRaw`
           INSERT INTO "TenantSubscription"
             (id, "tenantId", "planId", status, "trialEndsAt",
-             "createdAt", "updatedAt")
+             "priceSnapshot", "createdAt", "updatedAt")
           VALUES (
             ${randomUUID()}, ${tenantId}, ${trialPlanId}, 'TRIAL',
-            ${trialEndsAt}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            ${trialEndsAt}, '0.00'::numeric, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
           )
         `
+        for (const module of modules) {
+          await tx.$executeRaw`
+            INSERT INTO "TenantSubscriptionModule"
+              ("tenantId", "moduleKey", "moduleNameSnapshot", "priceSnapshot")
+            VALUES
+              (${tenantId}, ${module.key}, ${module.name},
+               ${module.monthlyPrice}::numeric)
+          `
+        }
       }
 
       await writePlatformAudit(tx, {
@@ -192,16 +269,17 @@ export class TenantOnboardingService {
           tenantName,
           branchName,
           ownerEmail: emailNormalized,
+          ownerUsername,
           trialDays: trialDays > 0 ? String(trialDays) : '',
+          moduleKeys: trialDays > 0 ? moduleKeys.join(',') : '',
         },
-        })
+      })
 
       return {
         tenantId,
         branchId,
         ownerEmail: emailNormalized,
-        invitationToken,
-        invitationExpiresAt,
+        ownerUsername,
         trialDays: trialDays > 0 ? trialDays : null,
         subscriptionStatus: trialDays > 0 ? 'TRIAL' : 'NONE',
       }

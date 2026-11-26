@@ -9,6 +9,12 @@ import { Prisma, SupplierPaymentMethod } from '@prisma/client'
 import { createHash, randomUUID } from 'node:crypto'
 import { PrismaService } from './prisma.service'
 import {
+  convertToBaseMicros,
+  formatQuantityMicros,
+  normalizeUnitCode,
+  parseQuantityMicros,
+} from './inventory-units'
+import {
   CreatePurchaseDto,
   CreateSupplierDto,
   CreateSupplierPaymentDto,
@@ -27,7 +33,8 @@ const MAX_TOTAL_CENTS = 999_999_999_999n
 
 interface PurchaseLineInput {
   productId: string
-  quantity: number
+  quantity: string | number
+  unitCode?: string
   unitCost: string
 }
 
@@ -35,6 +42,8 @@ interface ProductSnapshot {
   id: string
   sku: string
   name: string
+  baseUnit: string
+  type: string
 }
 
 export interface SupplierRow {
@@ -52,8 +61,11 @@ export interface PurchaseItemRow {
   productId: string
   productName: string
   productSku: string
-  quantity: number
+  quantity: string
+  unitCode: string
+  baseQuantity: string
   unitCost: string
+  baseUnitCost: string
   lineTotal: string
 }
 
@@ -190,24 +202,31 @@ export class ProcurementService {
     const lines = [...input.items]
       .map((line) => ({
         productId: line.productId,
-        quantity: line.quantity,
+        quantity: String(line.quantity),
+        quantityMicros: parseQuantityMicros(String(line.quantity)),
+        unitCode: line.unitCode ? normalizeUnitCode(line.unitCode) : '',
         unitCostCents: this.parseMoney(line.unitCost),
       }))
       .sort((a, b) => compareText(a.productId, b.productId))
+    for (const line of lines) {
+      if (line.quantityMicros <= 0n) {
+        throw new BadRequestException('Purchase quantity must be positive')
+      }
+    }
     const normalizedRequest = JSON.stringify({
       supplierId: input.supplierId,
       supplierInvoiceNumber: input.supplierInvoiceNumber?.trim() || null,
-      lines: lines.map(({ productId, quantity, unitCostCents }) => ({
+      lines: lines.map(({ productId, quantityMicros, unitCode, unitCostCents }) => ({
         productId,
-        quantity,
+        quantityMicros: quantityMicros.toString(),
+        unitCode,
         unitCostCents: unitCostCents.toString(),
       })),
     })
     const requestHash = this.hash(normalizedRequest)
-    const subtotalCents = lines.reduce(
-      (sum, line) => sum + line.unitCostCents * BigInt(line.quantity),
-      0n,
-    )
+    const subtotalCents = lines.reduce((sum, line) =>
+      sum + (line.unitCostCents * line.quantityMicros + 500_000n) / 1_000_000n,
+    0n)
     if (subtotalCents > MAX_TOTAL_CENTS) {
       throw new BadRequestException('Purchase total is out of range')
     }
@@ -251,11 +270,17 @@ export class ProcurementService {
       const products = new Map<string, ProductSnapshot>()
       for (const line of lines) {
         const rows = await tx.$queryRaw<ProductSnapshot[]>`
-          SELECT id, sku, name
+          SELECT id, sku, name, "baseUnit", type::text AS type
           FROM "Product"
           WHERE id = ${line.productId}
             AND "tenantId" = ${tenantId}
             AND "isActive" = TRUE
+            AND EXISTS (
+              SELECT 1 FROM "ProductBranch" pb
+              WHERE pb."tenantId" = "Product"."tenantId"
+                AND pb."productId" = "Product".id
+                AND pb."branchId" = ${branchId}
+            )
           FOR SHARE
         `
         if (!rows[0]) {
@@ -293,16 +318,40 @@ export class ProcurementService {
       for (const line of lines) {
         const product = products.get(line.productId)
         if (!product) throw new NotFoundException('Product not found or inactive')
-        const lineTotal = line.unitCostCents * BigInt(line.quantity)
+        const unitCode = line.unitCode || product.baseUnit
+        const conversionRows = unitCode === product.baseUnit
+          ? []
+          : await tx.$queryRaw<Array<{ factorToBase: string }>>`
+              SELECT "factorToBase"::text AS "factorToBase"
+              FROM "ProductUnitConversion"
+              WHERE "tenantId" = ${tenantId} AND "productId" = ${product.id}
+                AND "unitCode" = ${unitCode}
+            `
+        const baseQuantity = convertToBaseMicros(
+          formatQuantityMicros(line.quantityMicros),
+          unitCode,
+          product.baseUnit,
+          conversionRows[0]?.factorToBase,
+        )
+        const lineTotal = (line.unitCostCents * line.quantityMicros + 500_000n) / 1_000_000n
+        const conversionFactor = convertToBaseMicros(
+          '1', unitCode, product.baseUnit, conversionRows[0]?.factorToBase,
+        )
+        const unitCostMicros =
+          (line.unitCostCents * 10_000n * 1_000_000n + conversionFactor / 2n) /
+          conversionFactor
         await tx.$executeRaw`
           INSERT INTO "PurchaseItem"
             (id, "tenantId", "purchaseId", "productId", "productName",
-             "productSku", quantity, "unitCost", "lineTotal")
+             "productSku", quantity, "unitCost", "lineTotal", "unitCode",
+             "baseQuantity", "baseUnitCost")
           VALUES
             (${randomUUID()}, ${tenantId}, ${purchaseId}, ${product.id},
-             ${product.name}, ${product.sku}, ${line.quantity},
+             ${product.name}, ${product.sku}, ${formatQuantityMicros(line.quantityMicros)}::numeric,
              ${this.formatMoney(line.unitCostCents)}::numeric,
-             ${this.formatMoney(lineTotal)}::numeric)
+             ${this.formatMoney(lineTotal)}::numeric, ${unitCode},
+             ${formatQuantityMicros(baseQuantity)}::numeric,
+             ${formatQuantityMicros(unitCostMicros)}::numeric)
         `
       }
       await tx.$executeRaw`
@@ -422,9 +471,15 @@ export class ProcurementService {
              "quantityDelta", reason, "purchaseItemId", "createdAt")
           VALUES
             (${randomUUID()}, ${tenantId}, ${branchId}, ${item.productId},
-             ${actorUserId}, ${item.quantity},
+             ${actorUserId}, ${item.baseQuantity}::numeric,
              ${'Purchase ' + purchaseId + ' received from ' + purchase.supplierName},
              ${item.id}, CURRENT_TIMESTAMP)
+        `
+        await tx.$executeRaw`
+          UPDATE "Product"
+          SET "unitCost" = ${item.baseUnitCost}::numeric,
+              "updatedAt" = CURRENT_TIMESTAMP
+          WHERE id = ${item.productId} AND "tenantId" = ${tenantId}
         `
       }
       await tx.$executeRaw`
@@ -643,7 +698,10 @@ export class ProcurementService {
   ): Promise<PurchaseItemRow[]> {
     return tx.$queryRaw<PurchaseItemRow[]>`
       SELECT id, "productId", "productName", "productSku", quantity,
-             "unitCost"::text AS "unitCost", "lineTotal"::text AS "lineTotal"
+             "unitCode", "baseQuantity"::text AS "baseQuantity",
+             "unitCost"::text AS "unitCost",
+             "baseUnitCost"::text AS "baseUnitCost",
+             "lineTotal"::text AS "lineTotal"
       FROM "PurchaseItem"
       WHERE "tenantId" = ${tenantId} AND "purchaseId" = ${purchaseId}
       ORDER BY id
@@ -689,17 +747,23 @@ export class ProcurementService {
     }
     const seen = new Set<string>()
     for (const line of input.items) {
+      const quantity = typeof line?.quantity === 'number'
+        ? String(line.quantity)
+        : line?.quantity
       if (
         !line ||
         typeof line.productId !== 'string' ||
         !line.productId ||
-        !Number.isSafeInteger(line.quantity) ||
-        line.quantity < 1 ||
-        line.quantity > 1_000_000 ||
+        typeof quantity !== 'string' ||
         seen.has(line.productId)
       ) {
         throw new BadRequestException('Invalid purchase line')
       }
+      const quantityMicros = parseQuantityMicros(quantity)
+      if (quantityMicros <= 0n || quantityMicros > 1_000_000n * 1_000_000n) {
+        throw new BadRequestException('Invalid purchase quantity')
+      }
+      if (line.unitCode !== undefined) normalizeUnitCode(line.unitCode)
       this.parseMoney(line.unitCost)
       seen.add(line.productId)
     }

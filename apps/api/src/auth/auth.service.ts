@@ -9,6 +9,7 @@ import { UserStatus } from '@prisma/client'
 import { hash, verify } from 'argon2'
 import { randomBytes } from 'node:crypto'
 import { PrismaService } from '../prisma.service'
+import { featureModuleForPermission } from '../feature-modules'
 import { ACCESS_TOKEN_TTL_SECONDS } from './auth.constants'
 import { normalizeEmail } from './email-normalization'
 import { PASSWORD_HASH_OPTIONS } from './password-hashing'
@@ -37,7 +38,9 @@ export interface WorkspaceBranch {
 
 export interface UserPermissions {
   permissions: string[]
+  enabledModules: string[]
   isPlatformOwner: boolean
+  isTenantOwner: boolean
   userName: string | null
 }
 
@@ -63,8 +66,11 @@ export class AuthService implements OnModuleInit {
   }
 
   async login(credentials: LoginDto): Promise<LoginResult> {
+    const identifier = credentials.identifier ?? credentials.email ?? ''
     const user = await this.prisma.user.findUnique({
-      where: { emailNormalized: normalizeEmail(credentials.email) },
+      where: identifier.includes('@')
+        ? { emailNormalized: normalizeEmail(identifier) }
+        : { username: identifier.trim().toLowerCase() },
       select: {
         id: true,
         email: true,
@@ -167,8 +173,32 @@ export class AuthService implements OnModuleInit {
         AND tm."tenantId" = ${tenantId}
         AND tm.status = 'ACTIVE'
     `
+    const enabledModuleRows = await this.prisma.$queryRaw<
+      Array<{ moduleKey: string }>
+    >`
+      SELECT DISTINCT tsm."moduleKey"
+      FROM "TenantSubscriptionModule" tsm
+      JOIN "TenantSubscription" ts ON ts."tenantId" = tsm."tenantId"
+      JOIN "SubscriptionPlan" plan ON plan.id = ts."planId"
+      JOIN "PlatformModule" module ON module.key = tsm."moduleKey"
+      WHERE tsm."tenantId" = ${tenantId}
+        AND module."isActive" = TRUE
+        AND module."isAvailable" = TRUE
+        AND (
+          (ts.status = 'TRIAL' AND ts."trialEndsAt" >= CURRENT_TIMESTAMP)
+          OR (
+            ts.status = 'ACTIVE'
+            AND (
+              plan.period = 'LIFETIME'
+              OR ts."currentPeriodEnd" >= CURRENT_TIMESTAMP
+            )
+          )
+        )
+    `
+    const enabledModules = enabledModuleRows.map(({ moduleKey }) => moduleKey)
+    const enabledModuleSet = new Set(enabledModules)
     const ownerRows = await this.prisma.$queryRaw<
-      Array<{ isPlatformOwner: boolean }>
+      Array<{ isPlatformOwner: boolean; isTenantOwner: boolean }>
     >`
       SELECT EXISTS (
         SELECT 1
@@ -185,12 +215,33 @@ export class AuthService implements OnModuleInit {
           AND state.initialized = TRUE
           AND u.status = 'ACTIVE'
           AND role.key = 'PLATFORM_OWNER'
-      ) AS "isPlatformOwner"
+      ) AS "isPlatformOwner",
+      EXISTS (
+        SELECT 1
+        FROM "TenantMembership" tm
+        JOIN "MembershipRole" mr
+          ON mr."membershipId" = tm.id
+         AND mr."tenantId" = tm."tenantId"
+        JOIN "Role" role
+          ON role.id = mr."roleId"
+         AND role."tenantId" = mr."tenantId"
+        WHERE tm."userId" = ${userId}
+          AND tm."tenantId" = ${tenantId}
+          AND tm.status = 'ACTIVE'
+          AND role.name = 'Owner'
+      ) AS "isTenantOwner"
     `
 
     return {
-      permissions: permissionRows.map(({ permissionKey }) => permissionKey),
+      permissions: permissionRows
+        .map(({ permissionKey }) => permissionKey)
+        .filter((permissionKey) => {
+          const moduleKey = featureModuleForPermission(permissionKey)
+          return moduleKey === null || enabledModuleSet.has(moduleKey)
+        }),
+      enabledModules,
       isPlatformOwner: ownerRows[0]?.isPlatformOwner ?? false,
+      isTenantOwner: ownerRows[0]?.isTenantOwner ?? false,
       userName: user.name,
     }
   }

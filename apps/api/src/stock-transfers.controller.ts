@@ -6,11 +6,16 @@ import {
   Param,
   Post,
   Query,
+  Patch,
   Req,
   UnauthorizedException,
 } from '@nestjs/common'
 import { RequireTenantPermission } from './authz.decorator'
-import { CreateStockTransferDto, ListTransfersDto } from './stock-transfers.dto'
+import {
+  CreateStockTransferDto,
+  ListTransfersDto,
+  ResolveStockTransferDto,
+} from './stock-transfers.dto'
 import { INVENTORY_TRANSFER_PERMISSION, StockTransfersService } from './stock-transfers.service'
 
 interface TransfersRequest {
@@ -45,6 +50,20 @@ export class StockTransfersController {
   ) {
     return this.transfers.createTransfer(
       this.requireActorId(request), tenantId, branchId, idempotencyKey ?? '', input,
+    )
+  }
+
+  @RequireTenantPermission(INVENTORY_TRANSFER_PERMISSION)
+  @Patch(':transferId/receive')
+  resolveTransfer(
+    @Req() request: TransfersRequest,
+    @Param('tenantId') tenantId: string,
+    @Param('branchId') branchId: string,
+    @Param('transferId') transferId: string,
+    @Body() input: ResolveStockTransferDto,
+  ) {
+    return this.transfers.resolveTransfer(
+      this.requireActorId(request), tenantId, branchId, transferId, input,
     )
   }
 

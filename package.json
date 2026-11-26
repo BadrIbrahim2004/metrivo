@@ -8,6 +8,12 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
+    "desktop:dev": "npm --prefix apps/desktop start",
+    "desktop:test": "npm --prefix apps/desktop test",
+    "desktop:license:keygen": "npm --prefix apps/desktop run license:keygen",
+    "desktop:license:issue": "npm --prefix apps/desktop run license:issue --",
+    "desktop:activation:win": "npm --prefix apps/desktop run dist:activation-manager",
+    "desktop:win": "npm --prefix apps/desktop run dist:win",
     "api:dev": "npm --prefix apps/api run start:dev",
     "api:build": "npm --prefix apps/api run build",
     "api:start": "npm --prefix apps/api run start"

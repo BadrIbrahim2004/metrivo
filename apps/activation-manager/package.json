@@ -1,0 +1,32 @@
+{
+  "name": "@metrivo/activation-manager",
+  "version": "1.0.0",
+  "private": true,
+  "author": "Metrivo",
+  "description": "Offline device activation code issuer for Metrivo",
+  "main": "src/main.cjs",
+  "build": {
+    "appId": "com.metrivo.activation",
+    "productName": "Metrivo Code Issuer",
+    "electronVersion": "45.2.3",
+    "asar": true,
+    "directories": {
+      "output": "../release-activation-manager"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "artifactName": "Metrivo Code Issuer Setup ${version}.${ext}"
+    }
+  }
+}

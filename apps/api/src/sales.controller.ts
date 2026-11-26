@@ -5,12 +5,17 @@ import {
   Headers,
   Param,
   Post,
+  Query,
   Req,
   UnauthorizedException,
 } from '@nestjs/common'
 import { RequireTenantPermission } from './authz.decorator'
-import { SALES_CREATE_PERMISSION, SALES_READ_PERMISSION } from './product-permissions'
-import { CreateSaleDto } from './sales.dto'
+import {
+  SALES_CREATE_PERMISSION,
+  SALES_READ_PERMISSION,
+  SALES_RETURN_PERMISSION,
+} from './product-permissions'
+import { CreateSaleDto, CreateSaleReturnDto } from './sales.dto'
 import { SalesService } from './sales.service'
 
 interface SalesRequest {
@@ -49,6 +54,22 @@ export class SalesController {
     )
   }
 
+  @RequireTenantPermission(SALES_CREATE_PERMISSION)
+  @Get('customers')
+  searchCustomers(
+    @Req() request: SalesRequest,
+    @Param('tenantId') tenantId: string,
+    @Param('branchId') branchId: string,
+    @Query('search') search: string | undefined,
+  ) {
+    return this.sales.searchCustomers(
+      this.requireActorId(request),
+      tenantId,
+      branchId,
+      search ?? '',
+    )
+  }
+
   @RequireTenantPermission(SALES_READ_PERMISSION)
   @Get()
   list(
@@ -76,6 +97,26 @@ export class SalesController {
       tenantId,
       branchId,
       saleId,
+    )
+  }
+
+  @RequireTenantPermission(SALES_RETURN_PERMISSION)
+  @Post(':saleId/return')
+  returnSale(
+    @Req() request: SalesRequest,
+    @Param('tenantId') tenantId: string,
+    @Param('branchId') branchId: string,
+    @Param('saleId') saleId: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Body() input: CreateSaleReturnDto,
+  ) {
+    return this.sales.returnFullSale(
+      this.requireActorId(request),
+      tenantId,
+      branchId,
+      saleId,
+      idempotencyKey ?? '',
+      input,
     )
   }
 

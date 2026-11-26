@@ -1,0 +1,138 @@
+.stock-transfers-page {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.stock-transfer-form,
+.stock-transfer-history {
+  display: grid;
+  gap: 1rem;
+}
+
+.stock-transfer-form h2,
+.stock-transfer-history h2 {
+  margin: 0;
+}
+
+.stock-transfer-available {
+  display: grid;
+  align-content: center;
+  gap: 0.35rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 0.75rem;
+}
+
+.stock-transfer-available strong {
+  font-size: 1.1rem;
+}
+
+.stock-transfer-history-heading,
+.stock-transfer-card-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.stock-transfer-history-heading label,
+.stock-transfer-resolution label {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.stock-transfer-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.stock-transfer-card {
+  display: grid;
+  gap: 0.85rem;
+  padding: 1rem;
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 0.85rem;
+  background: var(--surface, #fff);
+}
+
+.stock-transfer-card-heading > div {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.stock-transfer-status {
+  border-radius: 999px;
+  padding: 0.35rem 0.7rem;
+  background: #f1f5f9;
+  white-space: nowrap;
+}
+
+.stock-transfer-status.status-in_transit {
+  color: #854d0e;
+  background: #fef3c7;
+}
+
+.stock-transfer-status.status-received {
+  color: #166534;
+  background: #dcfce7;
+}
+
+.stock-transfer-status.status-received_with_variance,
+.stock-transfer-status.status-rejected {
+  color: #9a3412;
+  background: #ffedd5;
+}
+
+.stock-transfer-card dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 2rem;
+  margin: 0;
+}
+
+.stock-transfer-card dl div {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.stock-transfer-card dt {
+  color: var(--text-muted, #64748b);
+  font-size: 0.85rem;
+}
+
+.stock-transfer-card dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.stock-transfer-resolution {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--border-color, #e5e7eb);
+}
+
+.stock-transfer-resolution label {
+  min-width: 10rem;
+  flex: 1;
+}
+
+.stock-transfer-note {
+  margin: 0;
+  color: var(--text-muted, #64748b);
+}
+
+@media (max-width: 700px) {
+  .stock-transfer-history-heading,
+  .stock-transfer-card-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .stock-transfer-resolution {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

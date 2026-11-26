@@ -1,2 +1,2 @@
-/** sessionStorage key holding the current Metrivo UI session. */
+/** Storage key shared by authenticated Metrivo windows. */
 export const SESSION_KEY = 'metrivo.session'

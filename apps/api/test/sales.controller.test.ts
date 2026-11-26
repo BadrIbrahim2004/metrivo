@@ -110,4 +110,23 @@ describe('SalesController', () => {
     })
     assert.deepEqual(errors, [])
   })
+
+  it('accepts an order type and its optional delivery or dine-in fields', () => {
+    const input = plainToInstance(CreateSaleDto, {
+      lines: [{ productId: 'product-1', quantity: 1 }],
+      orderType: 'DELIVERY',
+      customerName: 'Nadia',
+      customerPhone: '01012345678',
+      deliveryAddress: 'Main street',
+      deliveryFee: '5.00',
+      orderNote: 'Call on arrival',
+      paymentMethod: 'CASH',
+    })
+    const errors = validateSync(input, {
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      forbidUnknownValues: true,
+    })
+    assert.deepEqual(errors, [])
+  })
 })

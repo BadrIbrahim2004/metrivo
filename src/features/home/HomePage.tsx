@@ -23,6 +23,7 @@ interface CardDef {
   /** Any one of these permission keys unlocks the card ('*' = everyone). */
   permissions: string[]
   accent: string
+  moduleKey?: string
 }
 
 const CARDS: CardDef[] = [
@@ -31,18 +32,21 @@ const CARDS: CardDef[] = [
     icon: ShoppingCart,
     permissions: ['sales.create'],
     accent: '#4a7c59',
+    moduleKey: 'cashier',
   },
   {
     page: 'finance',
     icon: Coins,
     permissions: ['cash.manage', 'cash.read', 'refunds.settle'],
     accent: '#0e9f6e',
+    moduleKey: 'cashier',
   },
   {
     page: 'shift',
     icon: Coins,
     permissions: ['cash.manage', 'cash.read'],
     accent: '#12876f',
+    moduleKey: 'cashier',
   },
   {
     page: 'settings',
@@ -55,42 +59,49 @@ const CARDS: CardDef[] = [
     icon: Package,
     permissions: ['catalog.products.manage', 'catalog.products.read', 'inventory.adjust'],
     accent: '#e8871e',
+    moduleKey: 'inventory',
   },
   {
     page: 'customers',
     icon: Users,
     permissions: ['customers.manage', 'customers.read'],
     accent: '#d926a9',
+    moduleKey: 'customers',
   },
   {
     page: 'suppliers',
     icon: Truck,
     permissions: ['suppliers.manage', 'purchases.create', 'purchases.read'],
     accent: '#1d7ed8',
+    moduleKey: 'inventory',
   },
   {
     page: 'expenses',
     icon: Receipt,
     permissions: ['expenses.manage', 'expenses.read'],
     accent: '#b42318',
+    moduleKey: 'reports',
   },
   {
     page: 'production',
     icon: ChefHat,
     permissions: ['recipes.manage', 'recipes.read'],
     accent: '#6f4e37',
+    moduleKey: 'inventory',
   },
   {
     page: 'reports',
     icon: BarChart3,
     permissions: ['reports.read'],
     accent: '#5b6472',
+    moduleKey: 'reports',
   },
   {
     page: 'inventory',
     icon: Boxes,
     permissions: ['inventory.transfer', 'inventory.waste'],
     accent: '#7048e8',
+    moduleKey: 'inventory',
   },
 ]
 
@@ -103,6 +114,7 @@ export default function HomePage({
 }: HomePageProps) {
   const session = usePageSession({ sessionToken, workspaces, onSessionExpired })
   const [permissions, setPermissions] = useState<string[]>([])
+  const [enabledModules, setEnabledModules] = useState<string[]>([])
   const [owner, setOwner] = useState(false)
   const [error, setError] = useState('')
   const [userName, setUserName] = useState('')
@@ -110,7 +122,12 @@ export default function HomePage({
   useEffect(() => {
     if (!session.token) return
     let cancelled = false
-    authedFetch<string[] | { permissions?: string[]; isPlatformOwner?: boolean; userName?: string }>(
+    authedFetch<string[] | {
+      permissions?: string[]
+      enabledModules?: string[]
+      isPlatformOwner?: boolean
+      userName?: string
+    }>(
       `/api/auth/permissions?tenantId=${encodeURIComponent(session.workspaces[0]?.tenantId ?? '')}`,
       session.token,
       onSessionExpired,
@@ -121,6 +138,7 @@ export default function HomePage({
           setPermissions(data)
         } else {
           setPermissions(data.permissions ?? [])
+          setEnabledModules(data.enabledModules ?? [])
           setOwner(Boolean(data.isPlatformOwner))
           if (data.userName) setUserName(data.userName)
         }
@@ -135,7 +153,8 @@ export default function HomePage({
     ? CARDS
     : CARDS.filter((card) =>
         card.permissions.includes('*') ||
-        card.permissions.some((key) => permissions.includes(key)),
+        (card.permissions.some((key) => permissions.includes(key)) &&
+          (!card.moduleKey || enabledModules.includes(card.moduleKey))),
       )
 
   const hour = new Date().getHours()

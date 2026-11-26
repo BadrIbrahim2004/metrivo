@@ -46,7 +46,20 @@ export async function authedFetch<T>(
     },
   })
   if (response.status === 401) onUnauthorized()
-  if (!response.ok) throw new Error('request')
+  if (!response.ok) {
+    if (response.status < 500) {
+      const errorBody = await response.json().catch(() => null) as {
+        message?: unknown
+      } | null
+      const message = Array.isArray(errorBody?.message)
+        ? errorBody.message.filter((item): item is string => typeof item === 'string').join(' ')
+        : errorBody?.message
+      if (typeof message === 'string' && message.length > 0) {
+        throw new Error(message)
+      }
+    }
+    throw new Error('request')
+  }
   return normalizeDigitsInData(await response.json() as T)
 }
 

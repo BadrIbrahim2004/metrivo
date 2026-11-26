@@ -18,8 +18,12 @@ const ARGON_OPTIONS: HashOptions = {
   hashLength: 32,
 }
 
-function credentials(email = 'user@example.com', password = TEST_PASSWORD): LoginDto {
-  return { email, password }
+function credentials(identifier = 'user@example.com', password = TEST_PASSWORD): LoginDto {
+  return {
+    identifier,
+    ...(identifier.includes('@') ? { email: identifier } : {}),
+    password,
+  }
 }
 
 async function makeService(userResults: unknown[]) {
@@ -75,7 +79,8 @@ describe('AuthService', () => {
       }],
       queryResults: [
         [{ permissionKey: 'sales.create' }, { permissionKey: 'reports.read' }],
-        [{ isPlatformOwner: true }],
+        [{ moduleKey: 'cashier' }, { moduleKey: 'reports' }],
+        [{ isPlatformOwner: true, isTenantOwner: true }],
       ],
     })
     const jwt = { async signAsync() { return 'token' } } as unknown as JwtService
@@ -83,13 +88,41 @@ describe('AuthService', () => {
 
     assert.deepEqual(await service.getUserPermissions('user-1', 'tenant-1'), {
       permissions: ['sales.create', 'reports.read'],
+      enabledModules: ['cashier', 'reports'],
       isPlatformOwner: true,
+      isTenantOwner: true,
       userName: 'Metrivo User',
     })
     assert.match(mock.queryCalls[0].text, /"TenantMembership"/)
     assert.match(mock.queryCalls[0].text, /tm\."tenantId" = \?/)
     assert.deepEqual(mock.queryCalls[0].values, ['user-1', 'tenant-1'])
-    assert.deepEqual(mock.queryCalls[1].values, ['user-1'])
+  })
+
+  it('does not expose permissions from modules absent from the subscription', async () => {
+    const mock = createPrismaMock({
+      userResults: [{
+        name: 'Metrivo User',
+        status: UserStatus.ACTIVE,
+      }],
+      queryResults: [
+        [
+          { permissionKey: 'sales.create' },
+          { permissionKey: 'catalog.products.read' },
+          { permissionKey: 'tenant.members.manage' },
+        ],
+        [{ moduleKey: 'cashier' }],
+        [{ isPlatformOwner: false, isTenantOwner: true }],
+      ],
+    })
+    const jwt = { async signAsync() { return 'token' } } as unknown as JwtService
+    const service = new AuthService(mock.prisma, jwt)
+
+    const result = await service.getUserPermissions('user-1', 'tenant-1')
+
+    assert.deepEqual(result.permissions, ['sales.create'])
+    assert.deepEqual(result.enabledModules, ['cashier'])
+    assert.deepEqual(mock.queryCalls[0].values, ['user-1', 'tenant-1'])
+    assert.deepEqual(mock.queryCalls[1].values, ['tenant-1'])
   })
 
   it('returns inviteable roles only from the requested active tenant', async () => {
@@ -163,6 +196,7 @@ describe('AuthService', () => {
     const user = {
       id: 'user-1',
       email: 'user@example.com',
+      username: 'test.user',
       name: 'Metrivo User',
       passwordHash,
       status: UserStatus.ACTIVE,
@@ -193,6 +227,57 @@ describe('AuthService', () => {
       },
     })
     assert.equal('passwordHash' in result.user, false)
+  })
+
+  it('authenticates with a case-insensitive unique username', async () => {
+    const passwordHash = await hash(TEST_PASSWORD, ARGON_OPTIONS)
+    const user = {
+      id: 'user-1',
+      email: 'user@example.com',
+      username: 'test.user',
+      name: 'Metrivo User',
+      passwordHash,
+      status: UserStatus.ACTIVE,
+    }
+    const { service, mock } = await makeService([user])
+
+    await service.login(credentials('  TEST.USER  '))
+
+    assert.deepEqual(mock.userFindUniqueCalls[0], {
+      where: { username: 'test.user' },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        passwordHash: true,
+        status: true,
+      },
+    })
+  })
+
+  it('continues to accept the legacy email-only login payload', async () => {
+    const passwordHash = await hash(TEST_PASSWORD, ARGON_OPTIONS)
+    const { service, mock } = await makeService([{
+      id: 'user-1',
+      email: 'user@example.com',
+      username: 'test.user',
+      name: 'Metrivo User',
+      passwordHash,
+      status: UserStatus.ACTIVE,
+    }])
+
+    await service.login({ email: '  USER@Example.com ', password: TEST_PASSWORD })
+
+    assert.deepEqual(mock.userFindUniqueCalls[0], {
+      where: { emailNormalized: 'user@example.com' },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        passwordHash: true,
+        status: true,
+      },
+    })
   })
 
   it('returns the same generic response for unknown accounts and incorrect passwords', async () => {

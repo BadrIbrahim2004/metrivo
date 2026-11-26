@@ -16,6 +16,11 @@ export class CreateCustomerDto {
   @IsString()
   @MaxLength(40)
   phone?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  address?: string | null;
 }
 
 export class UpdateCustomerDto {
@@ -29,6 +34,11 @@ export class UpdateCustomerDto {
   @IsString()
   @MaxLength(40)
   phone?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  address?: string | null;
 
   @IsOptional()
   @IsBoolean()

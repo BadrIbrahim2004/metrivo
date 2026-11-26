@@ -14,6 +14,7 @@ import {
   RequirePlatformPermission,
   RequireTenantPermission,
   RequireTenantOwner,
+  RequireTenantFeature,
 } from '../src/authz.decorator'
 import { AuthorizationGuard } from '../src/authorization.guard'
 import { createPrismaMock } from './test-helpers'
@@ -31,8 +32,15 @@ class AuthorizationFixture {
   @RequireTenantPermission('tenant.permission')
   tenantRoute() {}
 
+  @RequireTenantPermission('sales.create')
+  licensedTenantRoute() {}
+
   @RequireTenantOwner()
   tenantOwnerRoute() {}
+
+  @RequireTenantOwner()
+  @RequireTenantFeature('staff')
+  tenantStaffRoute() {}
 
   @RequireAuthenticated()
   authenticatedRoute() {}
@@ -235,6 +243,56 @@ describe('AuthorizationGuard', () => {
     assert.doesNotMatch(queryCalls[0].text, /"PlatformPermission"/)
     assert.ok(queryCalls[0].values.includes('tenant.permission'))
     assert.ok(queryCalls[0].values.includes('tenant-1'))
+  })
+
+  it('requires an active subscription entitlement for module permissions', async () => {
+    const denied = makeGuard([
+      [{ allowed: true }],
+      [{ allowed: false }],
+    ])
+    await assert.rejects(
+      denied.guard.canActivate(
+        makeContext(AuthorizationFixture.prototype.licensedTenantRoute, {
+          user: { userId: 'user-1' },
+          params: { tenantId: 'tenant-1' },
+        }),
+      ),
+      ForbiddenException,
+    )
+    assert.match(denied.queryCalls[1].text, /"TenantSubscriptionModule"/)
+    assert.ok(denied.queryCalls[1].values.includes('cashier'))
+
+    const allowed = makeGuard([
+      [{ allowed: true }],
+      [{ allowed: true }],
+    ])
+    assert.equal(
+      await allowed.guard.canActivate(
+        makeContext(AuthorizationFixture.prototype.licensedTenantRoute, {
+          user: { userId: 'user-1' },
+          params: { tenantId: 'tenant-1' },
+        }),
+      ),
+      true,
+    )
+  })
+
+  it('checks a module entitlement on owner-only tenant feature routes', async () => {
+    const { guard, queryCalls } = makeGuard([
+      [{ allowed: true }],
+      [{ allowed: false }],
+    ])
+    await assert.rejects(
+      guard.canActivate(
+        makeContext(AuthorizationFixture.prototype.tenantStaffRoute, {
+          user: { userId: 'owner-1' },
+          params: { tenantId: 'tenant-1' },
+        }),
+      ),
+      ForbiddenException,
+    )
+    assert.equal(queryCalls.length, 2)
+    assert.ok(queryCalls[1].values.includes('staff'))
   })
 
   it('denies access when membership is missing or inactive', async () => {

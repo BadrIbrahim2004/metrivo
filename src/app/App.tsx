@@ -1,7 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import DashboardPage from '../features/dashboard/DashboardPage'
-import ProductManagementPage from '../features/products/ProductManagementPage'
+import ProductManagementPage, {
+  type ProductManagementPageHandle,
+} from '../features/products/ProductManagementPage'
 import PosPage from '../features/sales/PosPage'
 import ProcurementPage from '../features/suppliers/ProcurementPage'
 import CashManagementPage from '../features/finance/CashManagementPage'
@@ -13,6 +15,8 @@ import CustomersPage from '../features/customers/CustomersPage'
 import PlatformPage from '../features/platform/PlatformPage'
 import HomePage from '../features/home/HomePage'
 import LoginPage, { type LoginSuccess } from '../features/auth/LoginPage'
+import TenantStaffPage from '../features/settings/TenantStaffPage'
+import StockTransfersPage from '../features/inventory/StockTransfersPage'
 
 import { SESSION_KEY } from './session'
 import { translations } from '../i18n'
@@ -32,17 +36,33 @@ import '../styles/cash-management.css'
 import '../styles/invoice.css'
 import '../features/finance/shift.css'
 import '../features/settings/settings.css'
+import './workspace-picker.css'
 
 interface StoredSession {
   accessToken: string
   userName: string
   userEmail: string
   workspaces: LoginSuccess['workspaces']
+  activeBranchId?: string
 }
 
-function readStoredSession(): StoredSession | null {
+type PosOrderType = 'TAKEAWAY' | 'DINE_IN' | 'DELIVERY'
+
+interface DesktopWindow extends Window {
+  metrivoDesktop?: {
+    authenticated: () => void
+  }
+}
+
+function readPosOrderType(): PosOrderType | undefined {
+  const value = new URLSearchParams(window.location.search).get('metrivoOrderType')
+  return value === 'TAKEAWAY' || value === 'DINE_IN' || value === 'DELIVERY'
+    ? value
+    : undefined
+}
+
+function parseStoredSession(raw: string | null): StoredSession | null {
   try {
-    const raw = sessionStorage.getItem(SESSION_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as StoredSession
     return parsed.accessToken ? normalizeDigitsInData(parsed) : null
@@ -51,14 +71,59 @@ function readStoredSession(): StoredSession | null {
   }
 }
 
+function readStoredSession(desktopMode: boolean): StoredSession | null {
+  try {
+    const storage = desktopMode ? window.localStorage : window.sessionStorage
+    return parseStoredSession(storage.getItem(SESSION_KEY))
+  } catch {
+    return null
+  }
+}
+
+function getActiveWorkspace(
+  currentSession: StoredSession | null,
+): LoginSuccess['workspaces'][number] | null {
+  if (!currentSession) return null
+  if (currentSession.workspaces.length === 1) return currentSession.workspaces[0]
+  return currentSession.workspaces.find(
+    (workspace) => workspace.branchId === currentSession.activeBranchId,
+  ) ?? null
+}
+
 export default function App() {
-  const [session, setSession] = useState<StoredSession | null>(readStoredSession)
-  const [activePage, setActivePage] = useState<PageKey>('home')
+  const [desktopMode] = useState(
+    () => new URLSearchParams(window.location.search).get('metrivoDesktop') === '1',
+  )
+  const [session, setSession] = useState<StoredSession | null>(
+    () => readStoredSession(desktopMode),
+  )
+  const [initialPosOrderType] = useState<PosOrderType | undefined>(readPosOrderType)
+  const [activePage, setActivePage] = useState<PageKey>(
+    () => initialPosOrderType ? 'sales' : 'home',
+  )
+  const [openPurchaseForm, setOpenPurchaseForm] = useState(false)
   const [language, setLanguage] = useState<Language>('ar')
   const [search, setSearch] = useState('')
+  const [productActionAvailable, setProductActionAvailable] = useState(false)
+  const productManagementPageRef = useRef<ProductManagementPageHandle>(null)
 
   const t = translations[language]
-  const shopWorkspaces = session?.workspaces ?? []
+  const availableWorkspaces = session?.workspaces ?? []
+  const activeWorkspace = getActiveWorkspace(session)
+  const activeWorkspaces = activeWorkspace ? [activeWorkspace] : []
+
+  useEffect(() => {
+    if (!desktopMode) return
+    function syncDesktopSession(event: StorageEvent) {
+      if (event.key !== SESSION_KEY) return
+      const next = parseStoredSession(event.newValue)
+      setSession(next)
+      setActivePage(next && initialPosOrderType ? 'sales' : 'home')
+      setSearch('')
+    }
+    window.addEventListener('storage', syncDesktopSession)
+    return () => window.removeEventListener('storage', syncDesktopSession)
+  }, [desktopMode, initialPosOrderType])
 
   function handleLogin(success: LoginSuccess) {
     const stored: StoredSession = {
@@ -66,19 +131,46 @@ export default function App() {
       userName: success.userName,
       userEmail: success.userEmail,
       workspaces: success.workspaces,
+      activeBranchId: success.workspaces.length === 1
+        ? success.workspaces[0].branchId
+        : undefined,
     }
     try {
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify(stored))
+      const storage = desktopMode ? window.localStorage : window.sessionStorage
+      storage.setItem(SESSION_KEY, JSON.stringify(stored))
     } catch {
       // storage unavailable — session still works for this tab
     }
     setSession(stored)
-    setActivePage('home')
+    setActivePage(initialPosOrderType ? 'sales' : 'home')
+    setSearch('')
+    if (desktopMode) (window as DesktopWindow).metrivoDesktop?.authenticated()
+  }
+
+  function handleBranchChange(branchId: string) {
+    if (!session || !session.workspaces.some((workspace) => workspace.branchId === branchId)) {
+      return
+    }
+
+    const updatedSession = { ...session, activeBranchId: branchId }
+    try {
+      const storage = desktopMode ? window.localStorage : window.sessionStorage
+      storage.setItem(SESSION_KEY, JSON.stringify(updatedSession))
+    } catch {
+      // The active branch still updates for this app window if storage is unavailable.
+    }
+    setSession(updatedSession)
+    setActivePage(initialPosOrderType ? 'sales' : 'home')
     setSearch('')
   }
 
   function handleLogout() {
-    sessionStorage.removeItem(SESSION_KEY)
+    try {
+      const storage = desktopMode ? window.localStorage : window.sessionStorage
+      storage.removeItem(SESSION_KEY)
+    } catch {
+      // Session state still clears in this window if storage is unavailable.
+    }
     setSession(null)
     setActivePage('home')
     setSearch('')
@@ -96,15 +188,16 @@ export default function App() {
         language={language}
         onLanguageChange={handleLanguageChange}
         onLogin={handleLogin}
+        desktopMode={desktopMode}
       />
     )
   }
 
   // Platform-only account: dedicated console, no shop chrome.
-  if (shopWorkspaces.length === 0) {
+  if (availableWorkspaces.length === 0) {
     return (
       <div
-        className={language === 'en' ? 'app-shell english' : 'app-shell'}
+        className={`app-shell platform-shell${language === 'en' ? ' english' : ''}`}
         dir={language === 'ar' ? 'rtl' : 'ltr'}
         lang={language}
       >
@@ -124,6 +217,38 @@ export default function App() {
     )
   }
 
+  if (!activeWorkspace) {
+    return (
+      <main
+        className={`workspace-picker${language === 'en' ? ' english' : ''}`}
+        dir={language === 'ar' ? 'rtl' : 'ltr'}
+        lang={language}
+      >
+        <header className="workspace-picker-header">
+          <p>{t.loginPage.chooseBranchGreeting} {session.userName}</p>
+          <h1>{t.loginPage.chooseBranchTitle}</h1>
+          <span>{t.loginPage.chooseBranchHint}</span>
+        </header>
+        <div className="workspace-picker-grid">
+          {availableWorkspaces.map((workspace) => (
+            <button
+              key={workspace.branchId}
+              type="button"
+              className="workspace-picker-card"
+              onClick={() => handleBranchChange(workspace.branchId)}
+            >
+              <strong>{workspace.tenantName}</strong>
+              <span>{workspace.branchName}</span>
+            </button>
+          ))}
+        </div>
+        <button type="button" className="workspace-picker-logout" onClick={handleLogout}>
+          {t.productManagement.logout}
+        </button>
+      </main>
+    )
+  }
+
   const shellClass = language === 'en' ? 'app-shell english' : 'app-shell'
 
   // ---- Card-based home (module launcher) ----
@@ -134,7 +259,7 @@ export default function App() {
           t={t}
           language={language}
           sessionToken={session.accessToken}
-          workspaces={shopWorkspaces}
+          workspaces={activeWorkspaces}
           onSessionExpired={handleLogout}
           onOpenModule={setActivePage}
         />
@@ -154,9 +279,10 @@ export default function App() {
           t={t}
           language={language}
           sessionToken={session.accessToken}
-          workspaces={shopWorkspaces}
+          workspaces={activeWorkspaces}
           onSessionExpired={handleLogout}
           onExitPos={() => setActivePage('home')}
+          initialOrderType={initialPosOrderType}
         />
       </div>
     )
@@ -170,7 +296,7 @@ export default function App() {
           t={t}
           language={language}
           sessionToken={session.accessToken}
-          workspaces={shopWorkspaces}
+          workspaces={activeWorkspaces}
           onSessionExpired={handleLogout}
           onExit={() => setActivePage('home')}
         />
@@ -186,10 +312,50 @@ export default function App() {
           t={t}
           language={language}
           sessionToken={session.accessToken}
-          workspaces={shopWorkspaces}
+          workspaces={activeWorkspaces}
+          availableWorkspaces={availableWorkspaces}
+          activeBranchId={activeWorkspace.branchId}
           onSessionExpired={handleLogout}
+          onBranchChange={handleBranchChange}
           onExit={() => setActivePage('home')}
           onLanguageChange={handleLanguageChange}
+          onManageStaff={() => setActivePage('staff')}
+        />
+      </div>
+    )
+  }
+
+  if (activePage === 'staff') {
+    return (
+      <div className={shellClass} dir={language === 'ar' ? 'rtl' : 'ltr'} lang={language}>
+        <TenantStaffPage
+          t={t}
+          language={language}
+          sessionToken={session.accessToken}
+          tenantId={activeWorkspace.tenantId}
+          branches={availableWorkspaces.filter(
+            (workspace) => workspace.tenantId === activeWorkspace.tenantId,
+          )}
+          onSessionExpired={handleLogout}
+          onExit={() => setActivePage('settings')}
+        />
+      </div>
+    )
+  }
+
+  if (activePage === 'transfers') {
+    const tenantBranches = availableWorkspaces.filter(
+      (workspace) => workspace.tenantId === activeWorkspace.tenantId,
+    )
+    return (
+      <div className={shellClass} dir={language === 'ar' ? 'rtl' : 'ltr'} lang={language}>
+        <StockTransfersPage
+          t={t}
+          language={language}
+          sessionToken={session.accessToken}
+          branches={tenantBranches}
+          onSessionExpired={handleLogout}
+          onExit={() => setActivePage('inventory')}
         />
       </div>
     )
@@ -203,9 +369,31 @@ export default function App() {
           ← الرئيسية
         </button>
         <strong>{t.nav[activePage]}</strong>
-        <button type="button" className="module-logout" onClick={handleLogout}>
-          {t.productManagement.logout}
-        </button>
+        <div className="module-bar-actions">
+          {activePage === 'products' && (
+            <>
+              <button
+                type="button"
+                className="button-secondary module-product-action"
+                disabled={!productActionAvailable}
+                onClick={() => productManagementPageRef.current?.openCategoryManager()}
+              >
+                {t.productManagement.manageCategories}
+              </button>
+              <button
+                type="button"
+                className="button-primary module-product-action"
+                disabled={!productActionAvailable}
+                onClick={() => productManagementPageRef.current?.openAddOrEditProduct()}
+              >
+                {t.productManagement.addOrEditProduct}
+              </button>
+            </>
+          )}
+          <button type="button" className="module-logout" onClick={handleLogout}>
+            {t.productManagement.logout}
+          </button>
+        </div>
       </header>
 
       <main className="module-main">
@@ -216,7 +404,7 @@ export default function App() {
             search={search}
             onNewSale={() => setActivePage('sales')}
             sessionToken={session.accessToken}
-            workspaces={shopWorkspaces}
+            workspaces={activeWorkspaces}
             onSessionExpired={handleLogout}
           />
         ) : activePage === 'suppliers' ? (
@@ -224,15 +412,17 @@ export default function App() {
             t={t}
             language={language}
             sessionToken={session.accessToken}
-            workspaces={shopWorkspaces}
+            workspaces={activeWorkspaces}
             onSessionExpired={handleLogout}
+            openPurchaseForm={openPurchaseForm}
+            onPurchaseFormOpened={() => setOpenPurchaseForm(false)}
           />
         ) : activePage === 'finance' ? (
           <CashManagementPage
             t={t}
             language={language}
             sessionToken={session.accessToken}
-            workspaces={shopWorkspaces}
+            workspaces={activeWorkspaces}
             onSessionExpired={handleLogout}
           />
         ) : activePage === 'expenses' ? (
@@ -240,7 +430,7 @@ export default function App() {
             t={t}
             language={language}
             sessionToken={session.accessToken}
-            workspaces={shopWorkspaces}
+            workspaces={activeWorkspaces}
             onSessionExpired={handleLogout}
           />
         ) : activePage === 'production' ? (
@@ -248,7 +438,7 @@ export default function App() {
             t={t}
             language={language}
             sessionToken={session.accessToken}
-            workspaces={shopWorkspaces}
+            workspaces={activeWorkspaces}
             onSessionExpired={handleLogout}
           />
         ) : activePage === 'customers' ? (
@@ -256,19 +446,35 @@ export default function App() {
             t={t}
             language={language}
             sessionToken={session.accessToken}
-            workspaces={shopWorkspaces}
+            workspaces={activeWorkspaces}
             onSessionExpired={handleLogout}
           />
         ) : activePage === 'products' ? (
           <ProductManagementPage
+            ref={productManagementPageRef}
             t={t}
             sessionToken={session.accessToken}
-            workspaces={shopWorkspaces}
+            workspaces={activeWorkspaces}
+            onAddOrEditReadyChange={setProductActionAvailable}
             onSessionExpired={handleLogout}
+            onOpenRecipes={() => setActivePage('production')}
+          />
+        ) : activePage === 'inventory' ? (
+          <ProductManagementPage
+            t={t}
+            sessionToken={session.accessToken}
+            workspaces={activeWorkspaces}
+            onSessionExpired={handleLogout}
+            mode="inventory"
+            onOpenTransfers={() => setActivePage('transfers')}
+            onOpenPurchases={() => {
+              setOpenPurchaseForm(true)
+              setActivePage('suppliers')
+            }}
           />
         ) : (
           <section className="page-content placeholder-page">
-            <h1>{activePage === 'inventory' ? t.ui.cardInventory : t.nav[activePage]}</h1>
+            <h1>{t.nav[activePage]}</h1>
             <p>{t.common.comingSoon}</p>
           </section>
         )}

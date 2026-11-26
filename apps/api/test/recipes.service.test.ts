@@ -72,15 +72,15 @@ describe("RecipesService", () => {
         if (
           call.text.includes('FROM "Product"\n      WHERE id =') ||
           (call.text.includes('FROM "Product"') &&
-            call.text.includes("'RETAIL'"))
+            call.text.includes("'RECIPE_PRODUCT'"))
         ) {
           return [{ id: "prod-1" }];
         }
         if (
           call.text.includes('FROM "Product"') &&
-          call.text.includes("'INGREDIENT'")
+          call.text.includes("'RAW_MATERIAL'")
         ) {
-          return [{ unitCost: "2.00" }];
+          return [{ unitCost: "2.00", baseUnit: "g" }];
         }
         if (
           call.text.includes('FROM "Recipe"') &&
@@ -109,10 +109,20 @@ describe("RecipesService", () => {
       Error,
     );
     const ingredientQuery = mock.queryCalls.find((call) =>
-      call.text.includes("'INGREDIENT'"),
+      call.text.includes("'RAW_MATERIAL'"),
     );
     assert.ok(ingredientQuery);
     assert.ok(ingredientQuery.values.includes("ing-1"));
+    const auditWrite = mock.executeCalls.find((call) =>
+      call.text.includes('"RecipeAuditLog"'),
+    );
+    assert.ok(auditWrite);
+    const auditMetadata = auditWrite.values.find(
+      (value): value is string =>
+        typeof value === "string" && value.includes('"estimatedCost"'),
+    );
+    assert.ok(auditMetadata);
+    assert.equal(JSON.parse(auditMetadata).estimatedCost, "0.44");
   });
 
   it("rejects invalid production batch input before database work", async () => {
@@ -231,7 +241,7 @@ describe("RecipesService", () => {
           call.text.includes('FROM "Product"') &&
           call.text.includes("FOR UPDATE")
         ) {
-          return [{ name: "Milk", unitCost: "3.50" }];
+          return [{ name: "Milk", unitCost: "3.50", baseUnit: "piece" }];
         }
         if (call.text.includes('FROM "InventoryMovement"'))
           return [{ balance: "1" }];
@@ -272,6 +282,8 @@ describe("RecipesService", () => {
               productName: "Milk",
               actorUserId: "user-1",
               quantity: "2.000",
+              unitCode: "piece",
+              baseQuantity: "2.000",
               reason: "Spoiled",
               costImpact: "7.00",
               status: "VOIDED",
@@ -296,7 +308,7 @@ describe("RecipesService", () => {
       call.text.includes('INSERT INTO "InventoryMovement"'),
     );
     assert.ok(restore);
-    assert.ok(restore.values.includes(2));
+    assert.ok(restore.values.includes("2"));
 
     const alreadyVoided = createPrismaMock({
       queryResponder(call) {

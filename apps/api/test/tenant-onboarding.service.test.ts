@@ -9,6 +9,8 @@ function baseInput() {
     tenantName: 'Cairo Market',
     branchName: 'Main Branch',
     ownerEmail: 'Owner@Example.COM',
+    ownerUsername: 'market.owner',
+    ownerPassword: 'correct horse battery staple',
   }
 }
 
@@ -26,6 +28,14 @@ describe('TenantOnboardingService', () => {
     )
     await assert.rejects(
       service.createTenant('owner-1', { ...baseInput(), ownerEmail: 'not-an-email' }),
+      BadRequestException,
+    )
+    await assert.rejects(
+      service.createTenant('owner-1', { ...baseInput(), ownerUsername: 'x' }),
+      BadRequestException,
+    )
+    await assert.rejects(
+      service.createTenant('owner-1', { ...baseInput(), ownerPassword: '' }),
       BadRequestException,
     )
     await assert.rejects(
@@ -47,6 +57,9 @@ describe('TenantOnboardingService', () => {
         if (call.text.includes('FROM "Tenant"') && call.text.includes('WHERE name')) {
           return [{ id: 'existing-tenant' }]
         }
+        if (call.text.includes('FROM "PlatformModule"')) {
+          return [{ key: 'cashier', name: 'Cashier', monthlyPrice: '0.00' }]
+        }
         return []
       },
     })
@@ -57,12 +70,15 @@ describe('TenantOnboardingService', () => {
     )
   })
 
-  it('refuses to onboard over an existing account email (invitation would be unusable)', async () => {
+  it('refuses to onboard when the owner email or username is already in use', async () => {
     const mock = createPrismaMock({
       queryResponder(call) {
         if (call.text.includes('FROM "PlatformOwnerRegistry"')) return [{ allowed: true }]
         if (call.text.includes('FROM "Tenant"')) return []
         if (call.text.includes('FROM "User"')) return [{ id: 'existing-user' }]
+        if (call.text.includes('FROM "PlatformModule"')) {
+          return [{ key: 'cashier', name: 'Cashier', monthlyPrice: '0.00' }]
+        }
         return []
       },
     })
@@ -73,14 +89,18 @@ describe('TenantOnboardingService', () => {
     )
   })
 
-  it('creates tenant, branch, owner role, permissions, invitation, and a trial in one transaction', async () => {
+  it('creates the shop and manually configured owner account in one transaction', async () => {
     const mock = createPrismaMock({
       queryResponder(call) {
         if (call.text.includes('FROM "PlatformOwnerRegistry"')) return [{ allowed: true }]
         if (call.text.includes('FROM "Tenant"')) return []
+        if (call.text.includes('INSERT INTO "User"')) return [{ id: 'new-owner' }]
         if (call.text.includes('FROM "User"')) return []
         if (call.text.includes('FROM "TenantRolePermission"')) {
           return [{ key: 'cash.read' }, { key: 'sales.create' }]
+        }
+        if (call.text.includes('FROM "PlatformModule"')) {
+          return [{ key: 'cashier', name: 'Cashier', monthlyPrice: '0.00' }]
         }
         return []
       },
@@ -90,32 +110,33 @@ describe('TenantOnboardingService', () => {
       ...baseInput(),
       trialDays: 14,
     })
-    // Writes executed: tenant, branch, role, role-permissions (mass insert),
-    // invitation, plan, subscription, and audit log.
+    // The account, membership, shop, role, trial, and audit are one transaction.
     const insertedTables = [...new Set(
       mock.executeCalls
         .map((call) => call.text.match(/INSERT INTO "(\w+)"/)?.[1] ?? 'unknown'),
     )]
-    // Writes executed: tenant, branch, role, role-permissions (mass insert),
-    // invitation, plan, subscription, and the platform audit log. The
-    // 'unknown' entry is the mass-insert whose table name follows a column
-    // list the regex does not capture.
     for (const table of ['Tenant', 'Branch', 'Role', 'TenantRolePermission',
-      'TenantInvitation', 'SubscriptionPlan', 'TenantSubscription',
+      'TenantMembership', 'MembershipRole', 'BranchMembership',
+      'SubscriptionPlan', 'TenantSubscription', 'TenantSubscriptionModule',
       'PlatformAuditLog']) {
       assert.ok(insertedTables.includes(table), `missing insert: ${table}`)
     }
-    assert.equal(
-      insertedTables.filter((table) => table !== 'unknown').length,
-      8,
-    )
+    assert.equal(insertedTables.includes('TenantInvitation'), false)
     assert.ok(mock.executeCalls.length >= 8)
-    // No membership is pre-created; the invitation acceptance flow creates it.
-    assert.equal(insertedTables.includes('TenantMembership'), false)
     assert.equal(result.subscriptionStatus, 'TRIAL')
     assert.equal(result.trialDays, 14)
-    // The invitation token is only returned once, never stored raw.
-    assert.match(result.invitationToken, /^[A-Za-z0-9_-]{43}$/)
+    assert.equal(result.ownerUsername, 'market.owner')
+    const subscriptionInsert = mock.executeCalls.find((call) =>
+      call.text.includes('INSERT INTO "TenantSubscription"'),
+    )
+    assert.ok(subscriptionInsert)
+    assert.ok(subscriptionInsert.text.includes('"priceSnapshot"'))
+    assert.match(subscriptionInsert.text, /'0\.00'::numeric/)
+    const userInsert = mock.queryCalls.find((call) =>
+      call.text.includes('INSERT INTO "User"'),
+    )
+    assert.ok(userInsert)
+    assert.ok(userInsert.values.includes('market.owner'))
     // The audit log records the onboarding action (the action name is a bound
     // parameter, so assert on the PlatformAuditLog insert instead).
     const audit = mock.executeCalls.find((call) =>
@@ -129,8 +150,12 @@ describe('TenantOnboardingService', () => {
       queryResponder(call) {
         if (call.text.includes('FROM "PlatformOwnerRegistry"')) return [{ allowed: true }]
         if (call.text.includes('FROM "Tenant"')) return []
+        if (call.text.includes('INSERT INTO "User"')) return [{ id: 'new-owner' }]
         if (call.text.includes('FROM "User"')) return []
         if (call.text.includes('FROM "TenantRolePermission"')) return []
+        if (call.text.includes('FROM "PlatformModule"')) {
+          return [{ key: 'cashier', name: 'Cashier', monthlyPrice: '0.00' }]
+        }
         return []
       },
       executeResponder() {
@@ -154,13 +179,19 @@ describe('TenantOnboardingService', () => {
     assert.equal(subscriptionInsert, undefined)
   })
 
-  it('normalizes the owner email in the invitation and the returned payload', async () => {
+  it('never creates an invitation when creating the owner account directly', async () => {
     const mock = createPrismaMock({
       queryResponder(call) {
         if (call.text.includes('FROM "PlatformOwnerRegistry"')) return [{ allowed: true }]
         if (call.text.includes('FROM "Tenant"')) return []
+        if (call.text.includes('INSERT INTO "User"')) return [{ id: 'new-owner' }]
         if (call.text.includes('FROM "User"')) return []
-        if (call.text.includes('FROM "TenantRolePermission"')) return []
+        if (call.text.includes('FROM "TenantRolePermission"')) {
+          return [{ key: 'cash.read' }, { key: 'sales.create' }]
+        }
+        if (call.text.includes('FROM "PlatformModule"')) {
+          return [{ key: 'cashier', name: 'Cashier', monthlyPrice: '0.00' }]
+        }
         return []
       },
       executeResponder() {
@@ -168,12 +199,59 @@ describe('TenantOnboardingService', () => {
       },
     })
     const service = new TenantOnboardingService(mock.prisma)
-    const result = await service.createTenant('owner-1', baseInput())
-    assert.equal(result.ownerEmail, 'owner@example.com')
+    const result = await service.createTenant('owner-1', {
+      ...baseInput(),
+      trialDays: 7,
+    })
+
+    assert.equal(result.ownerUsername, 'market.owner')
+    const userInsert = mock.queryCalls.find((call) =>
+      call.text.includes('INSERT INTO "User"'),
+    )
+    const membershipInsert = mock.executeCalls.find((call) =>
+      call.text.includes('INSERT INTO "TenantMembership"'),
+    )
+    const roleInsert = mock.executeCalls.find((call) =>
+      call.text.includes('INSERT INTO "MembershipRole"'),
+    )
     const invitationInsert = mock.executeCalls.find((call) =>
       call.text.includes('INSERT INTO "TenantInvitation"'),
     )
-    assert.ok(invitationInsert)
-    assert.ok(invitationInsert.values.includes('owner@example.com'))
+    assert.ok(userInsert)
+    assert.ok(membershipInsert)
+    assert.ok(roleInsert)
+    assert.equal(invitationInsert, undefined)
+  })
+
+  it('normalizes the owner email and username in the account and response', async () => {
+    const mock = createPrismaMock({
+      queryResponder(call) {
+        if (call.text.includes('FROM "PlatformOwnerRegistry"')) return [{ allowed: true }]
+        if (call.text.includes('FROM "Tenant"')) return []
+        if (call.text.includes('INSERT INTO "User"')) return [{ id: 'new-owner' }]
+        if (call.text.includes('FROM "User"')) return []
+        if (call.text.includes('FROM "TenantRolePermission"')) return []
+        if (call.text.includes('FROM "PlatformModule"')) {
+          return [{ key: 'cashier', name: 'Cashier', monthlyPrice: '0.00' }]
+        }
+        return []
+      },
+      executeResponder() {
+        return 1
+      },
+    })
+    const service = new TenantOnboardingService(mock.prisma)
+    const result = await service.createTenant('owner-1', {
+      ...baseInput(),
+      ownerUsername: ' Market.Owner ',
+    })
+    assert.equal(result.ownerEmail, 'owner@example.com')
+    assert.equal(result.ownerUsername, 'market.owner')
+    const userInsert = mock.queryCalls.find((call) =>
+      call.text.includes('INSERT INTO "User"'),
+    )
+    assert.ok(userInsert)
+    assert.ok(userInsert.values.includes('owner@example.com'))
+    assert.ok(userInsert.values.includes('market.owner'))
   })
 })

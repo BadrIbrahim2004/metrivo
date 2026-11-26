@@ -13,7 +13,7 @@ import {
   MinLength,
 } from "class-validator";
 
-const QUANTITY_PATTERN = /^(0|[1-9]\d{0,5})(\.\d{1,3})?$/;
+const QUANTITY_PATTERN = /^(0|[1-9]\d{0,11})(\.\d{1,6})?$/;
 const WASTE_PERCENT_PATTERN = /^(0|[1-9]\d?)(\.\d{1,2})?$|^100$/;
 
 export class RecipeItemInputDto {
@@ -25,6 +25,11 @@ export class RecipeItemInputDto {
   @IsString()
   @Matches(QUANTITY_PATTERN)
   quantity!: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-z][a-z0-9_-]{0,23}$/i)
+  unitCode?: string;
 
   @IsOptional()
   @IsString()
@@ -70,6 +75,11 @@ export class RecordWasteDto {
   @IsString()
   @Matches(QUANTITY_PATTERN)
   quantity!: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-z][a-z0-9_-]{0,23}$/i)
+  unitCode?: string;
 
   @IsString()
   @MinLength(1)

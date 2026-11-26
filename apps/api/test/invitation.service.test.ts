@@ -280,6 +280,38 @@ describe('InvitationService', () => {
     assert.ok(branchMembership.values.includes('branch-1'))
   })
 
+  it('accepts the initial owner invitation and grants access to every tenant branch', async () => {
+    const invitation = {
+      ...INVITATION,
+      branchId: 'branch-1',
+      isInitialOwner: true,
+    }
+    const ownerPolicy = [{
+      ...ROLE_POLICY[0],
+      name: 'Owner',
+      permissionsHash: ROLE_PERMISSIONS_HASH,
+    }]
+    const mock = createPrismaMock({
+      queryResults: [
+        [{ id: invitation.id }],
+        [invitation],
+        [],
+        ownerPolicy,
+        [{ id: 'new-owner-id' }],
+      ],
+    })
+    const service = new InvitationService(mock.prisma)
+
+    await service.acceptInvitation('D'.repeat(43), 'correct horse battery staple')
+
+    const membership = mock.executeCalls.find((call) =>
+      call.text.includes('INSERT INTO "TenantMembership"'),
+    )
+    assert.ok(membership)
+    assert.ok(membership.text.includes('"branchAccessMode"'))
+    assert.ok(membership.values.includes('ALL_BRANCHES'))
+  })
+
   it('does not create a second account when the normalized email already exists', async () => {
     const mock = createPrismaMock({
       queryResults: [

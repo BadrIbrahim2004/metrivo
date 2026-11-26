@@ -8,7 +8,17 @@ import {
 import { createHash, randomUUID } from 'node:crypto'
 import { Prisma } from '@prisma/client'
 import { PrismaService } from './prisma.service'
-import { CreateStockTransferDto, ListTransfersDto } from './stock-transfers.dto'
+import {
+  CreateStockTransferDto,
+  ListTransfersDto,
+  ResolveStockTransferDto,
+} from './stock-transfers.dto'
+import {
+  convertToBaseMicros,
+  formatQuantityMicros,
+  normalizeUnitCode,
+  parseQuantityMicros,
+} from './inventory-units'
 
 export const INVENTORY_TRANSFER_PERMISSION = 'inventory.transfer'
 
@@ -20,9 +30,16 @@ export interface StockTransferRow {
   productId: string
   productName: string
   actorUserId: string
-  quantity: number
-  status: 'COMPLETED'
+  quantity: string
+  unitCode: string
+  baseQuantity: string
+  status: 'COMPLETED' | 'IN_TRANSIT' | 'RECEIVED' | 'RECEIVED_WITH_VARIANCE' | 'REJECTED'
   note: string | null
+  receivedQuantity: string
+  returnedQuantity: string
+  baseUnit: string
+  resolutionNote: string | null
+  resolvedAt: Date | null
   createdAt: Date
 }
 
@@ -40,10 +57,12 @@ export class StockTransfersService {
     if (!/^[A-Za-z0-9._:-]{16,128}$/.test(idempotencyKey)) {
       throw new BadRequestException('Invalid idempotency key')
     }
-    const quantity = input?.quantity
-    if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1_000_000) {
+    const quantity = String(input?.quantity)
+    const quantityMicros = parseQuantityMicros(quantity)
+    if (quantityMicros <= 0n || quantityMicros > 1_000_000n * 1_000_000n) {
       throw new BadRequestException('Invalid transfer quantity')
     }
+    const unitCode = input?.unitCode ? normalizeUnitCode(input.unitCode) : ''
     const destinationBranchId = input?.destinationBranchId?.trim() ?? ''
     const productId = input?.productId?.trim() ?? ''
     const note = input?.note?.trim() ?? null
@@ -62,7 +81,8 @@ export class StockTransfersService {
     const requestHash = createHash('sha256').update(JSON.stringify({
       destinationBranchId,
       productId,
-      quantity,
+      quantityMicros: quantityMicros.toString(),
+      unitCode,
       note,
     }), 'utf8').digest('hex')
 
@@ -104,14 +124,41 @@ export class StockTransfersService {
         throw new NotFoundException('Source or destination branch not found in this tenant')
       }
 
-      const products = await tx.$queryRaw<Array<{ id: string; name: string }>>`
-        SELECT id, name FROM "Product"
+      const products = await tx.$queryRaw<Array<{ id: string; name: string; baseUnit: string }>>`
+        SELECT id, name, "baseUnit" FROM "Product"
         WHERE id = ${productId} AND "tenantId" = ${tenantId} AND "isActive" = TRUE
+          AND EXISTS (
+            SELECT 1 FROM "ProductBranch" pb
+            WHERE pb."tenantId" = "Product"."tenantId"
+              AND pb."productId" = "Product".id
+              AND pb."branchId" = ${sourceBranchId}
+          )
+          AND EXISTS (
+            SELECT 1 FROM "ProductBranch" pb
+            WHERE pb."tenantId" = "Product"."tenantId"
+              AND pb."productId" = "Product".id
+              AND pb."branchId" = ${destinationBranchId}
+          )
         FOR SHARE
       `
       if (!products[0]) {
         throw new NotFoundException('Product not found or inactive')
       }
+      const normalizedUnit = unitCode || products[0].baseUnit
+      const conversionRows = normalizedUnit === products[0].baseUnit
+        ? []
+        : await tx.$queryRaw<Array<{ factorToBase: string }>>`
+            SELECT "factorToBase"::text AS "factorToBase"
+            FROM "ProductUnitConversion"
+            WHERE "tenantId" = ${tenantId} AND "productId" = ${productId}
+              AND "unitCode" = ${normalizedUnit}
+          `
+      const baseQuantity = convertToBaseMicros(
+        quantity,
+        normalizedUnit,
+        products[0].baseUnit,
+        conversionRows[0]?.factorToBase,
+      )
 
       // Serialize stock math for this (tenant, source branch, product).
       // The ::text cast gives Prisma a deserializable result column; without
@@ -128,10 +175,10 @@ export class StockTransfersService {
         WHERE "tenantId" = ${tenantId} AND "branchId" = ${sourceBranchId}
           AND "productId" = ${productId}
       `
-      const balance = Number(stockRows[0]?.balance ?? '0')
-      if (balance < quantity) {
+      const balance = parseQuantityMicros(stockRows[0]?.balance ?? '0')
+      if (balance < baseQuantity) {
         throw new ConflictException(
-          `Insufficient stock in the source branch (available: ${balance})`,
+          `Insufficient stock in the source branch (available: ${formatQuantityMicros(balance)})`,
         )
       }
 
@@ -140,14 +187,13 @@ export class StockTransfersService {
         INSERT INTO "StockTransfer"
           (id, "tenantId", "sourceBranchId", "destinationBranchId", "productId",
            "actorUserId", "idempotencyKey", "requestHash", quantity, status, note,
-           "createdAt")
+           "unitCode", "baseQuantity", "receivedQuantity", "returnedQuantity", "createdAt")
         VALUES
           (${transferId}, ${tenantId}, ${sourceBranchId}, ${destinationBranchId},
            ${productId}, ${actorUserId}, ${idempotencyKey}, ${requestHash},
-           ${quantity}, 'COMPLETED', ${note}, CURRENT_TIMESTAMP)
+           ${quantity}::numeric, 'IN_TRANSIT', ${note}, ${normalizedUnit},
+           ${formatQuantityMicros(baseQuantity)}::numeric, 0, 0, CURRENT_TIMESTAMP)
       `
-      // Exactly two ledger movements, tied to the transfer; the composite
-      // unique index guarantees one movement per (transfer, branch, product).
       const reasonBase = `Stock transfer ${transferId}`
       await tx.$executeRaw`
         INSERT INTO "InventoryMovement"
@@ -155,17 +201,123 @@ export class StockTransfersService {
            "quantityDelta", reason, "stockTransferId", "createdAt")
         VALUES
           (${randomUUID()}, ${tenantId}, ${sourceBranchId}, ${productId},
-           ${actorUserId}, ${-quantity}, ${reasonBase + ' (out)'}, ${transferId},
+           ${actorUserId}, ${formatQuantityMicros(-baseQuantity)}::numeric, ${reasonBase + ' (out)'}, ${transferId},
            CURRENT_TIMESTAMP)
       `
+      return this.getTransferById(tx, tenantId, transferId)
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
+  }
+
+  async resolveTransfer(
+    actorUserId: string,
+    tenantId: string,
+    destinationBranchId: string,
+    transferId: string,
+    input: ResolveStockTransferDto,
+  ): Promise<StockTransferRow> {
+    if (!transferId || transferId.length > 128) {
+      throw new BadRequestException('Invalid transfer')
+    }
+    const receivedMicros = parseQuantityMicros(String(input?.receivedQuantity ?? '0'))
+    const returnedMicros = parseQuantityMicros(String(input?.returnedQuantity ?? '0'))
+    const note = input?.note?.trim() ?? null
+    if (
+      input?.decision === 'RECEIVE'
+        ? receivedMicros <= 0n || returnedMicros !== 0n
+        : input?.decision === 'REJECT'
+          ? receivedMicros !== 0n
+          : true
+    ) {
+      throw new BadRequestException('Invalid transfer resolution quantities')
+    }
+    if (note !== null && (note.length < 1 || note.length > 500)) {
+      throw new BadRequestException('Invalid resolution note')
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      await this.assertBranchPermission(
+        tx, actorUserId, tenantId, destinationBranchId, INVENTORY_TRANSFER_PERMISSION,
+      )
+      const transfers = await tx.$queryRaw<Array<{
+        id: string
+        sourceBranchId: string
+        destinationBranchId: string
+        productId: string
+        actorUserId: string
+        quantity: string
+        baseQuantity: string
+        status: string
+      }>>`
+        SELECT id, "sourceBranchId", "destinationBranchId", "productId",
+              "actorUserId", quantity::text AS quantity,
+              "baseQuantity"::text AS "baseQuantity", status::text AS status
+        FROM "StockTransfer"
+        WHERE id = ${transferId} AND "tenantId" = ${tenantId}
+        FOR UPDATE
+      `
+      const transfer = transfers[0]
+      if (!transfer || transfer.destinationBranchId !== destinationBranchId) {
+        throw new NotFoundException('Stock transfer not found for this destination branch')
+      }
+      if (transfer.status !== 'IN_TRANSIT') {
+        throw new ConflictException('Stock transfer has already been resolved')
+      }
+
+      const requested = parseQuantityMicros(transfer.baseQuantity)
+      if (receivedMicros > requested || returnedMicros > requested) {
+        throw new BadRequestException('Resolved quantity exceeds the transferred amount')
+      }
+
+      const isReject = input.decision === 'REJECT'
+      const status = isReject
+        ? 'REJECTED'
+        : receivedMicros === requested
+          ? 'RECEIVED'
+          : 'RECEIVED_WITH_VARIANCE'
+      if (!isReject) {
+        await tx.$executeRaw`
+          INSERT INTO "InventoryMovement"
+           (id, "tenantId", "branchId", "productId", "actorUserId",
+            "quantityDelta", reason, "stockTransferId", "createdAt")
+          VALUES
+           (${randomUUID()}, ${tenantId}, ${destinationBranchId}, ${transfer.productId},
+            ${actorUserId}, ${formatQuantityMicros(receivedMicros)}::numeric,
+            ${`Stock transfer ${transferId} (received)`}, ${transferId}, CURRENT_TIMESTAMP)
+        `
+      } else if (returnedMicros > 0n) {
+        const sourceMovements = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM "InventoryMovement"
+          WHERE "stockTransferId" = ${transferId}
+           AND "tenantId" = ${tenantId}
+           AND "branchId" = ${transfer.sourceBranchId}
+           AND "productId" = ${transfer.productId}
+           AND "quantityDelta" < 0
+          FOR UPDATE
+        `
+        if (!sourceMovements[0]) {
+          throw new ConflictException('The source movement for this transfer is missing')
+        }
+        await tx.$executeRaw`
+          INSERT INTO "InventoryMovement"
+           (id, "tenantId", "branchId", "productId", "actorUserId",
+            "quantityDelta", reason, "reversalOfMovementId", "createdAt")
+          VALUES
+           (${randomUUID()}, ${tenantId}, ${transfer.sourceBranchId}, ${transfer.productId},
+            ${actorUserId}, ${formatQuantityMicros(returnedMicros)}::numeric,
+            ${`Rejected stock transfer ${transferId} (returned to source)`},
+            ${sourceMovements[0].id}, CURRENT_TIMESTAMP)
+        `
+      }
+
       await tx.$executeRaw`
-        INSERT INTO "InventoryMovement"
-          (id, "tenantId", "branchId", "productId", "actorUserId",
-           "quantityDelta", reason, "stockTransferId", "createdAt")
-        VALUES
-          (${randomUUID()}, ${tenantId}, ${destinationBranchId}, ${productId},
-           ${actorUserId}, ${quantity}, ${reasonBase + ' (in)'}, ${transferId},
-           CURRENT_TIMESTAMP)
+        UPDATE "StockTransfer"
+        SET status = ${status}::"StockTransferStatus",
+           "receivedQuantity" = ${formatQuantityMicros(receivedMicros)}::numeric,
+           "returnedQuantity" = ${formatQuantityMicros(returnedMicros)}::numeric,
+           "resolvedByUserId" = ${actorUserId},
+           "resolvedAt" = CURRENT_TIMESTAMP,
+           "resolutionNote" = ${note}
+        WHERE id = ${transferId} AND "tenantId" = ${tenantId}
       `
       return this.getTransferById(tx, tenantId, transferId)
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
@@ -187,7 +339,13 @@ export class StockTransfersService {
       return tx.$queryRaw<StockTransferRow[]>`
         SELECT st.id, st."tenantId", st."sourceBranchId", st."destinationBranchId",
                st."productId", p.name AS "productName", st."actorUserId",
-               st.quantity, st.status::text AS status, st.note, st."createdAt"
+               st.quantity::text AS quantity, st."unitCode",
+               p."baseUnit",
+               st."baseQuantity"::text AS "baseQuantity",
+               st.status::text AS status, st.note,
+               st."receivedQuantity"::text AS "receivedQuantity",
+               st."returnedQuantity"::text AS "returnedQuantity",
+               st."resolutionNote", st."resolvedAt", st."createdAt"
         FROM "StockTransfer" st
         JOIN "Product" p ON p.id = st."productId" AND p."tenantId" = st."tenantId"
         WHERE st."tenantId" = ${tenantId}
@@ -208,7 +366,13 @@ export class StockTransfersService {
     const rows = await tx.$queryRaw<StockTransferRow[]>`
       SELECT st.id, st."tenantId", st."sourceBranchId", st."destinationBranchId",
              st."productId", p.name AS "productName", st."actorUserId",
-             st.quantity, st.status::text AS status, st.note, st."createdAt"
+             st.quantity::text AS quantity, st."unitCode",
+             p."baseUnit",
+             st."baseQuantity"::text AS "baseQuantity",
+             st.status::text AS status, st.note,
+             st."receivedQuantity"::text AS "receivedQuantity",
+             st."returnedQuantity"::text AS "returnedQuantity",
+             st."resolutionNote", st."resolvedAt", st."createdAt"
       FROM "StockTransfer" st
       JOIN "Product" p ON p.id = st."productId" AND p."tenantId" = st."tenantId"
       WHERE st.id = ${transferId} AND st."tenantId" = ${tenantId}

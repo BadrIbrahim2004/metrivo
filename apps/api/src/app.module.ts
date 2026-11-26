@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common'
 import { ConfigModule } from '@nestjs/config'
+import { ThrottlerModule } from '@nestjs/throttler'
 import { AuthModule } from './auth/auth.module'
 import { BranchAccessController } from './branch-access.controller'
 import { BranchAccessService } from './branch-access.service'
@@ -11,6 +12,11 @@ import { ExpenseController } from './expense.controller'
 import { ExpenseService } from './expense.service'
 import { GLOBAL_AUTH_GUARD_PROVIDERS } from './global-auth-guards'
 import { HealthController } from './health.controller'
+import { LocalActivationController } from './local-activation.controller'
+import {
+  LocalActivationMailer,
+  LocalActivationService,
+} from './local-activation.service'
 import { InvitationController } from './invitation.controller'
 import { InvitationService } from './invitation.service'
 import { PlatformAdministrationService } from './platform-administration.service'
@@ -32,6 +38,8 @@ import { SubscriptionsController } from './subscriptions.controller'
 import { SubscriptionsService } from './subscriptions.service'
 import { TenantOnboardingController } from './tenant-onboarding.controller'
 import { TenantOnboardingService } from './tenant-onboarding.service'
+import { TenantStaffController } from './tenant-staff.controller'
+import { TenantStaffService } from './tenant-staff.service'
 import { PrismaModule } from './prisma.module'
 import { SupportAccessService } from './support-access.service'
 
@@ -80,11 +88,13 @@ function validateEnvironment(
       isGlobal: true,
       validate: validateEnvironment,
     }),
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 5 }]),
     PrismaModule,
     AuthModule,
   ],
   controllers: [
     HealthController,
+    LocalActivationController,
     InvitationController,
     ProductController,
     SalesController,
@@ -99,6 +109,7 @@ function validateEnvironment(
     StockTransfersController,
     SubscriptionsController,
     TenantOnboardingController,
+    TenantStaffController,
   ],
   providers: [
     PlatformAdministrationService,
@@ -117,6 +128,9 @@ function validateEnvironment(
     StockTransfersService,
     SubscriptionsService,
     TenantOnboardingService,
+    TenantStaffService,
+    LocalActivationService,
+    LocalActivationMailer,
     ...GLOBAL_AUTH_GUARD_PROVIDERS,
   ],
 })

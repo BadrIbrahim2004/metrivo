@@ -19,6 +19,8 @@ interface Product {
   sku: string
   name: string
   isActive: boolean
+  baseUnit: string
+  unitConversions?: Array<{ unitCode: string; factorToBase: string }>
 }
 
 interface PurchaseItem {
@@ -26,8 +28,11 @@ interface PurchaseItem {
   productId: string
   productName: string
   productSku: string
-  quantity: number
+  quantity: string
+  unitCode: string
+  baseQuantity: string
   unitCost: string
+  baseUnitCost: string
   lineTotal: string
 }
 
@@ -48,12 +53,15 @@ interface Purchase {
 interface PurchaseLineDraft {
   productId: string
   quantity: string
+  unitCode: string
   unitCost: string
 }
 
 interface ProcurementPageProps extends PageSession {
   t: AppTranslations
   language: Language
+  openPurchaseForm?: boolean
+  onPurchaseFormOpened?: () => void
 }
 
 function formatMoney(value: string, language: Language): string {
@@ -71,6 +79,8 @@ export default function ProcurementPage({
   sessionToken,
   workspaces,
   onSessionExpired,
+  openPurchaseForm = false,
+  onPurchaseFormOpened,
 }: ProcurementPageProps) {
   const copy = t.procurement
   const session = usePageSession({ sessionToken, workspaces, onSessionExpired })
@@ -87,13 +97,16 @@ export default function ProcurementPage({
   const [selectedSupplierId, setSelectedSupplierId] = useState('')
   const [selectedProductId, setSelectedProductId] = useState('')
   const [lineQuantity, setLineQuantity] = useState('1')
+  const [lineUnitCode, setLineUnitCode] = useState('')
   const [lineUnitCost, setLineUnitCost] = useState('')
   const [purchaseLines, setPurchaseLines] = useState<PurchaseLineDraft[]>([])
   const [paymentAmounts, setPaymentAmounts] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [procTab, setProcTab] = useState<'view' | 'add' | 'purchase' | 'pay'>('view')
+  const [procTab, setProcTab] = useState<'view' | 'add' | 'purchase' | 'pay'>(
+    openPurchaseForm ? 'purchase' : 'view',
+  )
 
   const workspace = workspaces.find((item) => item.branchId === branchId)
   const branchBase = workspace
@@ -138,6 +151,11 @@ export default function ProcurementPage({
       cancelled = true
     }
   }, [token, branchBase, copy.requestFailed, onSessionExpired, loadData])
+
+  useEffect(() => {
+    if (!openPurchaseForm) return
+    onPurchaseFormOpened?.()
+  }, [openPurchaseForm, onPurchaseFormOpened])
 
   async function addSupplier(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -191,11 +209,10 @@ export default function ProcurementPage({
   }
 
   function addPurchaseLine() {
-    const quantity = Number(lineQuantity)
     if (
       !selectedProductId ||
-      !Number.isSafeInteger(quantity) ||
-      quantity < 1 ||
+      !/^(0|[1-9]\d{0,11})(\.\d{1,6})?$/.test(lineQuantity) ||
+      Number(lineQuantity) <= 0 ||
       !/^(0|[1-9]\d{0,9})(\.\d{1,2})?$/.test(lineUnitCost) ||
       purchaseLines.some((line) => line.productId === selectedProductId)
     ) {
@@ -205,10 +222,21 @@ export default function ProcurementPage({
     setError('')
     setPurchaseLines((current) => [
       ...current,
-      { productId: selectedProductId, quantity: String(quantity), unitCost: lineUnitCost },
+      { productId: selectedProductId, quantity: lineQuantity, unitCode: lineUnitCode, unitCost: lineUnitCost },
     ])
     setLineQuantity('1')
+    setLineUnitCode('')
     setLineUnitCost('')
+  }
+
+  function unitsFor(product?: Product): string[] {
+    if (!product) return []
+    const standardUnits = product.baseUnit === 'g'
+      ? ['g', 'kg', 'mg']
+      : product.baseUnit === 'ml'
+        ? ['ml', 'l']
+        : ['piece']
+    return [...new Set([product.baseUnit, ...standardUnits, ...(product.unitConversions ?? []).map((item) => item.unitCode)])]
   }
 
   async function createPurchase(event: FormEvent<HTMLFormElement>) {
@@ -226,7 +254,8 @@ export default function ProcurementPage({
           supplierInvoiceNumber: supplierInvoiceNumber || undefined,
           items: purchaseLines.map((line) => ({
             productId: line.productId,
-            quantity: Number(line.quantity),
+            quantity: line.quantity,
+            unitCode: line.unitCode || undefined,
             unitCost: line.unitCost,
           })),
         }),
@@ -240,6 +269,7 @@ export default function ProcurementPage({
     } finally {
       setBusy('')
     }
+
   }
 
   async function receivePurchase(purchaseId: string) {
@@ -408,6 +438,7 @@ export default function ProcurementPage({
                 {(procTab === 'purchase') && (
                 <form className="procurement-card" onSubmit={(event) => void createPurchase(event)}>
                   <h2>{copy.createPurchase}</h2>
+                  <p className="product-form-hint">{copy.purchaseStockHint}</p>
                   <label>
                     {copy.supplier}
                     <select required value={selectedSupplierId} onChange={(event) => setSelectedSupplierId(event.target.value)}>
@@ -425,12 +456,21 @@ export default function ProcurementPage({
                     <label>
                       {t.dashboard.product}
                       <select value={selectedProductId} onChange={(event) => setSelectedProductId(event.target.value)}>
-                        {products.map((product) => <option key={product.id} value={product.id}>{product.name} Â· {product.sku}</option>)}
+                        {products.map((product) => <option key={product.id} value={product.id}>{product.name} Â· {product.sku} · {product.baseUnit}</option>)}
                       </select>
                     </label>
                     <label>
                       {copy.quantity}
-                      <input type="number" min="1" max="1000000" step="1" value={lineQuantity} onChange={(event) => setLineQuantity(event.target.value)} />
+                      <input type="number" min="0.000001" max="1000000" step="0.000001" value={lineQuantity} onChange={(event) => setLineQuantity(event.target.value)} />
+                    </label>
+                    <label>
+                      {copy.unit}
+                      <select value={lineUnitCode} onChange={(event) => setLineUnitCode(event.target.value)}>
+                        <option value="">{products.find((product) => product.id === selectedProductId)?.baseUnit ?? copy.unit}</option>
+                        {unitsFor(products.find((product) => product.id === selectedProductId)).map((unit) => (
+                          <option key={unit} value={unit}>{unit}</option>
+                        ))}
+                      </select>
                     </label>
                     <label>
                       {copy.unitCost}
@@ -444,7 +484,7 @@ export default function ProcurementPage({
                     <ul className="procurement-draft-lines">
                       {purchaseLines.map((line) => (
                         <li key={line.productId}>
-                          <span>{productName(line.productId)} Ã— {line.quantity}</span>
+                          <span>{productName(line.productId)} × {line.quantity} {line.unitCode || products.find((product) => product.id === line.productId)?.baseUnit}</span>
                           <span>{formatMoney(String(Number(line.unitCost) * Number(line.quantity)), language)}</span>
                           <button type="button" onClick={() => setPurchaseLines((current) => current.filter((item) => item.productId !== line.productId))}>
                             {copy.remove}
@@ -512,7 +552,7 @@ export default function ProcurementPage({
                         <ul>
                           {purchase.items.map((item) => (
                             <li key={item.id}>
-                              <span>{item.productName} Ã— {item.quantity}</span>
+                              <span>{item.productName} × {item.quantity} {item.unitCode} ({item.baseQuantity} {products.find((product) => product.id === item.productId)?.baseUnit ?? ''})</span>
                               <span>{formatMoney(item.lineTotal, language)}</span>
                             </li>
                           ))}

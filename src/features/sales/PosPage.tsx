@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { FilePlus2, Minus, Percent, Plus, Printer, Search, Trash2, X } from 'lucide-react'
+import { FilePlus2, Minus, Percent, Plus, Printer, Search, ShoppingBag, Trash2, Truck, Utensils, X } from 'lucide-react'
 import type { AppTranslations } from '../../i18n'
 import { numberLocale } from '../../i18n/numbers'
 import type { Language, PageSession } from '../../types'
@@ -13,6 +13,7 @@ interface CatalogProduct {
   id: string
   sku: string
   name: string
+  category: string | null
   price: string
   stock: string
 }
@@ -29,6 +30,12 @@ interface Sale {
   discount?: string
   surcharge?: string
   customerName?: string | null
+  customerPhone?: string | null
+  deliveryAddress?: string | null
+  tableNumber?: string | null
+  orderNote?: string | null
+  orderType?: OrderType
+  deliveryFee?: string
   adjustmentReason?: string | null
   cashReceived?: string | null
   changeDue?: string | null
@@ -39,6 +46,15 @@ interface Sale {
   returnId?: string | null
 }
 
+type OrderType = 'TAKEAWAY' | 'DINE_IN' | 'DELIVERY'
+
+interface SaleCustomer {
+  id: string
+  name: string
+  phone: string | null
+  address: string | null
+}
+
 interface SaleDetail extends Sale {
   items: NonNullable<Sale['items']>
 }
@@ -47,8 +63,14 @@ interface SaleDetail extends Sale {
 interface OrderTab {
   id: string
   label: string
+  orderType: OrderType
   /** Optional customer name for this order. */
   customerName: string
+  customerPhone: string
+  deliveryAddress: string
+  tableNumber: string
+  orderNote: string
+  deliveryFee: string
   cart: SaleLine[]
   discount: string
   /** Why/how the discount (or surcharge) was applied. */
@@ -60,14 +82,38 @@ interface OrderTab {
   idempotencyKey: string
 }
 
+const ORDER_TYPES: OrderType[] = ['TAKEAWAY', 'DINE_IN', 'DELIVERY']
+
+function createOrderTab(orderType: OrderType, label: string): OrderTab {
+  return {
+    id: crypto.randomUUID(),
+    label,
+    orderType,
+    customerName: '',
+    customerPhone: '',
+    deliveryAddress: '',
+    tableNumber: '',
+    orderNote: '',
+    deliveryFee: '0.00',
+    cart: [],
+    discount: '0.00',
+    discountReason: '',
+    discountMode: 'discount',
+    paymentMethod: 'CASH',
+    idempotencyKey: crypto.randomUUID(),
+  }
+}
+
 interface PosPageProps extends PageSession {
   t: AppTranslations
   language: Language
+  initialOrderType?: OrderType
   /** Leaves the full-screen POS back to the manager layout. */
   onExitPos: () => void
 }
 
 function guessCategory(product: CatalogProduct, t: AppTranslations): string {
+  if (product.category?.trim()) return product.category.trim()
   const text = `${product.name} ${product.sku}`.toLowerCase()
   if (/(espresso|اسبريسو)/.test(text)) return t.ui.posCategoryEspresso
   if (/(latte|لاتيه)/.test(text)) return t.ui.posCategoryLatte
@@ -119,6 +165,7 @@ export default function PosPage({
   sessionToken,
   workspaces,
   onSessionExpired,
+  initialOrderType,
   onExitPos,
 }: PosPageProps) {
   const copy = t.salesManagement
@@ -127,20 +174,22 @@ export default function PosPage({
   const [selectedBranchId] = useState(session.branchId)
   const [catalog, setCatalog] = useState<CatalogProduct[]>([])
   const [loaded, setLoaded] = useState(false)
-  const [tabs, setTabs] = useState<OrderTab[]>([
-    {
-      id: crypto.randomUUID(),
-      label: t.ui.posTabFirst,
-      customerName: '',
-      cart: [],
-      discount: '0.00',
-      discountReason: '',
-      discountMode: 'discount',
-      paymentMethod: 'CASH',
-      idempotencyKey: crypto.randomUUID(),
-    },
+  const [tabs, setTabs] = useState<OrderTab[]>(() => [
+    createOrderTab('TAKEAWAY', t.ui.posOrderTakeaway),
+    createOrderTab('DINE_IN', t.ui.posOrderDineIn),
+    createOrderTab('DELIVERY', t.ui.posOrderDelivery),
   ])
-  const [activeTabId, setActiveTabId] = useState(() => '')
+  const [activeTabId, setActiveTabId] = useState(
+    () => tabs.find((tab) => tab.orderType === initialOrderType)?.id ?? tabs[0].id,
+  )
+  const [lastTabByType, setLastTabByType] = useState<Record<OrderType, string>>(() => ({
+    TAKEAWAY: tabs[0].id,
+    DINE_IN: tabs[1].id,
+    DELIVERY: tabs[2].id,
+  }))
+  const [selectedOrderType, setSelectedOrderType] = useState<OrderType | null>(
+    () => initialOrderType ?? null,
+  )
   const [search, setSearch] = useState('')
   const [activeCategory, setActiveCategory] = useState('')
   // '' means 'show everything' (the All tab)
@@ -164,6 +213,8 @@ export default function PosPage({
   const [reprintLoading, setReprintLoading] = useState(false)
   const [receipt, setReceipt] = useState<SaleDetail | null>(null)
   const [receiptSettings, setReceiptSettings] = useState<ReceiptSettings | null>(null)
+  const [customerMatches, setCustomerMatches] = useState<SaleCustomer[]>([])
+  const [customerSearch, setCustomerSearch] = useState('')
   const searchRef = useRef<HTMLInputElement>(null)
 
   const branchId = selectedBranchId || session.branchId
@@ -186,6 +237,13 @@ export default function PosPage({
     : 0
   const adjustReason = activeTab?.discountReason ?? ''
   const paymentMethod = activeTab?.paymentMethod ?? 'CASH'
+  const deliveryFeeValid = Boolean(activeTab && /^\d{1,10}(\.\d{1,2})?$/.test(activeTab.deliveryFee))
+  const deliveryFeeCents = activeTab?.orderType === 'DELIVERY' && deliveryFeeValid
+    ? cents(activeTab.deliveryFee)
+    : 0
+  const orderDetailsValid = deliveryFeeValid && (activeTab?.orderType === 'DELIVERY'
+    ? Boolean(activeTab.customerName.trim() && activeTab.customerPhone.trim() && activeTab.deliveryAddress.trim())
+    : activeTab?.orderType !== 'DINE_IN' || Boolean(activeTab.tableNumber.trim()))
 
   function updateActiveTab(patch: Partial<OrderTab>) {
     if (!activeTab) return
@@ -199,40 +257,59 @@ export default function PosPage({
       t.ui.posTabFirst, t.ui.posTabSecond, t.ui.posTabThird, t.ui.posTabFourth,
       t.ui.posTabFifth, t.ui.posTabSixth, t.ui.posTabSeventh, t.ui.posTabEighth,
     ]
-    const tab: OrderTab = {
-      id: crypto.randomUUID(),
-      label: ordinals[tabs.length] ?? `${tabs.length + 1}`,
-      customerName: '',
-      cart: [],
-      discount: '0.00',
-      discountReason: '',
-      discountMode: 'discount',
-      paymentMethod: 'CASH',
-      idempotencyKey: crypto.randomUUID(),
-    }
+    const tab = createOrderTab(
+      activeTab?.orderType ?? 'TAKEAWAY',
+      ordinals[tabs.length] ?? `${tabs.length + 1}`,
+    )
     setTabs((current) => [...current, tab])
     setActiveTabId(tab.id)
+    setLastTabByType((current) => ({ ...current, [tab.orderType]: tab.id }))
+  }
+
+  function getTabForOrderType(orderType: OrderType) {
+    return tabs.find((tab) =>
+      tab.orderType === orderType && tab.id === lastTabByType[orderType],
+    ) ?? tabs.find((tab) => tab.orderType === orderType)
+  }
+
+  function selectOrderType(orderType: OrderType) {
+    const target = getTabForOrderType(orderType)
+    if (!target) return
+    setSelectedOrderType(orderType)
+    setActiveTabId(target.id)
+    setLastTabByType((current) => ({ ...current, [orderType]: target.id }))
+  }
+
+  function openOrderTypeTab(orderType: OrderType) {
+    const url = new URL(window.location.href)
+    url.searchParams.set('metrivoOrderType', orderType)
+    const newTab = window.open(url.toString(), '_blank')
+    if (!newTab) {
+      setError(t.ui.posPopupBlocked)
+    }
   }
 
   function closeTab(tabId: string) {
     setTabs((current) => {
-      const remaining = current.filter((tab) => tab.id !== tabId)
-      if (remaining.length === 0) {
-        const fresh: OrderTab = {
-          id: crypto.randomUUID(),
-          label: t.ui.posTabFirst,
-          customerName: '',
-          cart: [],
-          discount: '0.00',
-      discountReason: '',
-      discountMode: 'discount',
-          paymentMethod: 'CASH',
-          idempotencyKey: crypto.randomUUID(),
-        }
-        setActiveTabId(fresh.id)
-        return [fresh]
+      const closing = current.find((tab) => tab.id === tabId)
+      if (!closing) return current
+      let remaining = current.filter((tab) => tab.id !== tabId)
+      if (!remaining.some((tab) => tab.orderType === closing.orderType)) {
+        const label = {
+          TAKEAWAY: t.ui.posOrderTakeaway,
+          DINE_IN: t.ui.posOrderDineIn,
+          DELIVERY: t.ui.posOrderDelivery,
+        }[closing.orderType]
+        remaining = [...remaining, createOrderTab(closing.orderType, label)]
       }
-      if (activeTabId === tabId) setActiveTabId(remaining[0].id)
+      if (activeTabId === tabId) {
+        const nextTab = remaining.find((tab) => tab.orderType === closing.orderType) ?? remaining[0]
+        setActiveTabId(nextTab.id)
+        setLastTabByType((current) => ({
+          ...current,
+          [closing.orderType]: nextTab.id,
+        }))
+      }
       return remaining
     })
   }
@@ -278,8 +355,8 @@ export default function PosPage({
   }, 0))
   const totalCents = Math.max(0,
     discountModeTab === 'surcharge'
-      ? subtotalCents + discountCents
-      : subtotalCents - discountCents,
+      ? subtotalCents + discountCents + deliveryFeeCents
+      : subtotalCents - discountCents + deliveryFeeCents,
   )
   const selectedProductId = activeTab?.selectedProductId &&
     cart.some((line) => line.productId === activeTab.selectedProductId)
@@ -321,6 +398,27 @@ export default function PosPage({
       })
     return () => { cancelled = true }
   }, [basePath, token, copy.requestFailed, onSessionExpired])
+
+  useEffect(() => {
+    const query = customerSearch.trim()
+    if (!basePath || !token || query.length < 2) return
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      authedFetch<SaleCustomer[]>(
+        `${basePath}/customers?search=${encodeURIComponent(query)}`,
+        token,
+        onSessionExpired,
+      ).then((customers) => {
+        if (!cancelled) setCustomerMatches(customers)
+      }).catch(() => {
+        if (!cancelled) setError(copy.requestFailed)
+      })
+    }, 250)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [basePath, token, customerSearch, copy.requestFailed, onSessionExpired])
 
   // Shift status fetch (kept minimal; wording drives checkout errors only).
   useEffect(() => {
@@ -455,6 +553,14 @@ export default function PosPage({
   /** Two-step checkout: checkout button opens the payment chooser, then confirms. */
   async function confirmCheckout() {
     if (!workspace || !cart.length || !activeTab) return
+    if (!orderDetailsValid) {
+      setError(!deliveryFeeValid
+        ? t.ui.posDeliveryFeeInvalid
+        : activeTab.orderType === 'DELIVERY'
+          ? t.ui.posDeliveryRequired
+          : t.ui.posTableRequired)
+      return
+    }
     if (!cashPaymentValid) {
       setError(t.ui.posCashInsufficient)
       return
@@ -466,14 +572,21 @@ export default function PosPage({
         lines: SaleLine[]
         discount: string
         paymentMethod: string
+        orderType: OrderType
         surcharge?: string
         customerName?: string
+        customerPhone?: string
+        deliveryAddress?: string
+        tableNumber?: string
+        orderNote?: string
+        deliveryFee?: string
         adjustmentReason?: string
         cashReceived?: string
       } = {
         lines: cart,
         discount: discountModeTab === 'discount' ? discount : '0.00',
         paymentMethod,
+        orderType: activeTab.orderType,
       }
       if (paymentMethod === 'CASH') {
         salePayload.cashReceived = cashReceived.trim() || (totalCents / 100).toFixed(2)
@@ -483,6 +596,17 @@ export default function PosPage({
       }
       if (activeTab.customerName.trim()) {
         salePayload.customerName = activeTab.customerName.trim()
+      }
+      if (activeTab.orderType === 'DELIVERY') {
+        salePayload.customerPhone = activeTab.customerPhone.trim()
+        salePayload.deliveryAddress = activeTab.deliveryAddress.trim()
+        salePayload.deliveryFee = activeTab.deliveryFee.trim() || '0.00'
+      }
+      if (activeTab.orderType === 'DINE_IN') {
+        salePayload.tableNumber = activeTab.tableNumber.trim()
+      }
+      if (activeTab.orderNote.trim()) {
+        salePayload.orderNote = activeTab.orderNote.trim()
       }
       if (adjustReason.trim()) {
         salePayload.adjustmentReason = adjustReason.trim()
@@ -504,6 +628,11 @@ export default function PosPage({
         selectedProductId: undefined,
         discount: '0.00',
         customerName: '',
+        customerPhone: '',
+        deliveryAddress: '',
+        tableNumber: '',
+        orderNote: '',
+        deliveryFee: '0.00',
         discountReason: '',
         discountMode: 'discount',
         idempotencyKey: crypto.randomUUID(),
@@ -513,6 +642,8 @@ export default function PosPage({
       setPayOpen(false)
       setCashPaymentOpen(false)
       setCashReceived('')
+      setCustomerSearch('')
+      setCustomerMatches([])
       // Toast auto-dismisses after 3 seconds.
       setTimeout(() => setNotice(''), 3000)
       const refreshed = await authedFetch<CatalogProduct[]>(
@@ -538,11 +669,27 @@ export default function PosPage({
   }
 
   function openPayment() {
+    if (!orderDetailsValid) {
+      setError(!deliveryFeeValid
+        ? t.ui.posDeliveryFeeInvalid
+        : activeTab?.orderType === 'DELIVERY'
+          ? t.ui.posDeliveryRequired
+          : t.ui.posTableRequired)
+      return
+    }
     setError('')
     setPayOpen(true)
   }
 
   function openCashPayment() {
+    if (!orderDetailsValid) {
+      setError(!deliveryFeeValid
+        ? t.ui.posDeliveryFeeInvalid
+        : activeTab?.orderType === 'DELIVERY'
+          ? t.ui.posDeliveryRequired
+          : t.ui.posTableRequired)
+      return
+    }
     updateActiveTab({ paymentMethod: 'CASH' })
     setCashReceived((totalCents / 100).toFixed(2))
     setPayOpen(false)
@@ -642,6 +789,11 @@ export default function PosPage({
       discountReason: '',
       discountMode: 'discount',
       customerName: '',
+      customerPhone: '',
+      deliveryAddress: '',
+      tableNumber: '',
+      orderNote: '',
+      deliveryFee: '0.00',
       idempotencyKey: crypto.randomUUID(),
     })
     setError('')
@@ -649,18 +801,101 @@ export default function PosPage({
     window.setTimeout(() => setNotice(''), 2500)
   }
 
+  if (!selectedOrderType) {
+    const orderCards = [
+      {
+        type: 'TAKEAWAY' as const,
+        label: t.ui.posOrderTakeaway,
+        description: t.ui.posOrderTakeawayDescription,
+        icon: ShoppingBag,
+      },
+      {
+        type: 'DINE_IN' as const,
+        label: t.ui.posOrderDineIn,
+        description: t.ui.posOrderDineInDescription,
+        icon: Utensils,
+      },
+      {
+        type: 'DELIVERY' as const,
+        label: t.ui.posOrderDelivery,
+        description: t.ui.posOrderDeliveryDescription,
+        icon: Truck,
+      },
+    ]
+    return (
+      <section className="pos-screen pos-order-chooser-screen" aria-label={copy.title}>
+        <header className="pos-cornerbar">
+          <button type="button" className="pos-corner-btn" onClick={onExitPos}>
+            {t.ui.posExitPos}
+          </button>
+          <span className="pos-corner-brand">Metrivo</span>
+          <button type="button" className="pos-corner-btn pos-corner-danger" onClick={logout}>
+            {t.ui.logout}
+          </button>
+        </header>
+        <main className="pos-order-chooser">
+          <div className="pos-order-chooser-heading">
+            <h1>{t.ui.posOrderChooserTitle}</h1>
+            <p>{t.ui.posOrderChooserSubtitle}</p>
+          </div>
+          <div className="pos-order-cards">
+            {orderCards.map(({ type, label, description, icon: Icon }) => (
+              <button
+                type="button"
+                key={type}
+                className="pos-order-card"
+                onClick={() => openOrderTypeTab(type)}
+              >
+                <span className="pos-order-card-icon"><Icon size={28} aria-hidden="true" /></span>
+                <strong>{label}</strong>
+                <small>{description}</small>
+              </button>
+            ))}
+          </div>
+        </main>
+      </section>
+    )
+  }
+
   return (
     <section className="pos-screen" aria-label={copy.title}>
       {/* Slim corner bar */}
       <header className="pos-cornerbar">
-        <button type="button" className="pos-corner-btn" onClick={onExitPos}>
-          {t.ui.posExitPos}
+        <button type="button" className="pos-corner-btn" onClick={() => setSelectedOrderType(null)}>
+          {t.ui.posBackToOrderTypes}
         </button>
-        <span className="pos-corner-brand">Metrivo</span>
+        <span className="pos-corner-brand">
+          {({
+            TAKEAWAY: t.ui.posOrderTakeaway,
+            DINE_IN: t.ui.posOrderDineIn,
+            DELIVERY: t.ui.posOrderDelivery,
+          })[selectedOrderType]}
+        </span>
         <button type="button" className="pos-corner-btn pos-corner-danger" onClick={logout}>
           {t.ui.logout}
         </button>
       </header>
+
+      <nav className="pos-order-types" aria-label={t.ui.posOrderTypeLabel}>
+        {ORDER_TYPES.map((orderType) => {
+          const label = {
+            TAKEAWAY: t.ui.posOrderTakeaway,
+            DINE_IN: t.ui.posOrderDineIn,
+            DELIVERY: t.ui.posOrderDelivery,
+          }[orderType]
+          return (
+            <button
+              key={orderType}
+              type="button"
+              className={`pos-order-type${selectedOrderType === orderType ? ' pos-order-type-active' : ''}`}
+              aria-current={selectedOrderType === orderType ? 'page' : undefined}
+              onClick={() => selectOrderType(orderType)}
+            >
+              {label}
+            </button>
+          )
+        })}
+      </nav>
 
       {/* 4-column workspace: categories | products | cart | side panel */}
       <div className="pos-workspace">
@@ -810,6 +1045,12 @@ export default function PosPage({
           </div>
 
           <footer className="pos-cart-foot">
+            {activeTab?.orderType === 'DELIVERY' && (
+              <div className="pos-total-row">
+                <span>{t.ui.posDeliveryFeeLabel}</span>
+                <strong>{money(deliveryFeeCents, language)}</strong>
+              </div>
+            )}
             <div className="pos-total-row pos-grand">
               <span>{t.ui.posTotalDue}</span>
               <strong>{money(totalCents, language)}</strong>
@@ -885,19 +1126,117 @@ export default function PosPage({
             {t.ui.posSearchTrigger}
           </button>
 
-          <label className="pos-side-customer">
-            <span>{t.ui.posCustomerLabel}</span>
-            <input
-              type="text"
-              placeholder={t.ui.posCustomerPlaceholder}
-              value={activeTab?.customerName ?? ''}
-              onChange={(event) => updateActiveTab({ customerName: event.target.value })}
-            />
-          </label>
+          <div className="pos-order-details">
+            {activeTab?.orderType === 'DELIVERY' ? (
+              <>
+                <label className="pos-side-customer">
+                  <span>{t.ui.posCustomerLabel}</span>
+                  <input
+                    type="text"
+                    placeholder={t.ui.posCustomerPlaceholder}
+                    value={activeTab.customerName}
+                    autoComplete="off"
+                    onChange={(event) => {
+                      updateActiveTab({ customerName: event.target.value })
+                      setCustomerSearch(event.target.value)
+                      setCustomerMatches([])
+                    }}
+                  />
+                </label>
+                <label className="pos-side-customer">
+                  <span>{t.ui.posCustomerPhoneLabel}</span>
+                  <input
+                    type="tel"
+                    placeholder={t.ui.posCustomerPhonePlaceholder}
+                    value={activeTab.customerPhone}
+                    autoComplete="off"
+                    onChange={(event) => {
+                      updateActiveTab({ customerPhone: event.target.value })
+                      setCustomerSearch(event.target.value)
+                      setCustomerMatches([])
+                    }}
+                  />
+                </label>
+                {customerSearch.trim().length >= 2 && customerMatches.length > 0 && (
+                  <div className="pos-customer-matches" role="listbox" aria-label={t.ui.posCustomerLabel}>
+                    {customerMatches.map((customer) => (
+                      <button
+                        key={customer.id}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        onClick={() => {
+                          updateActiveTab({
+                            customerName: customer.name,
+                            customerPhone: customer.phone ?? '',
+                            deliveryAddress: customer.address ?? '',
+                          })
+                          setCustomerSearch('')
+                          setCustomerMatches([])
+                        }}
+                      >
+                        <strong>{customer.name}</strong>
+                        <small>{customer.phone ?? ''}{customer.address ? ` · ${customer.address}` : ''}</small>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <label className="pos-side-customer">
+                  <span>{t.ui.posDeliveryAddressLabel}</span>
+                  <input
+                    type="text"
+                    placeholder={t.ui.posDeliveryAddressPlaceholder}
+                    value={activeTab.deliveryAddress}
+                    onChange={(event) => updateActiveTab({ deliveryAddress: event.target.value })}
+                  />
+                </label>
+                <label className="pos-side-customer">
+                  <span>{t.ui.posDeliveryFeeLabel}</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    value={activeTab.deliveryFee}
+                    onChange={(event) => updateActiveTab({ deliveryFee: event.target.value })}
+                  />
+                </label>
+              </>
+            ) : activeTab?.orderType === 'DINE_IN' ? (
+              <label className="pos-side-customer">
+                <span>{t.ui.posTableLabel}</span>
+                <input
+                  type="text"
+                  placeholder={t.ui.posTablePlaceholder}
+                  value={activeTab.tableNumber}
+                  onChange={(event) => updateActiveTab({ tableNumber: event.target.value })}
+                />
+              </label>
+            ) : (
+              <label className="pos-side-customer">
+                <span>{t.ui.posCustomerLabel}</span>
+                <input
+                  type="text"
+                  placeholder={t.ui.posCustomerPlaceholder}
+                  value={activeTab?.customerName ?? ''}
+                  onChange={(event) => updateActiveTab({ customerName: event.target.value })}
+                />
+              </label>
+            )}
+            <label className="pos-side-customer">
+              <span>{t.ui.posOrderNoteLabel}</span>
+              <input
+                type="text"
+                placeholder={t.ui.posOrderNotePlaceholder}
+                value={activeTab?.orderNote ?? ''}
+                onChange={(event) => updateActiveTab({ orderNote: event.target.value })}
+              />
+            </label>
+          </div>
 
           <h3 className="pos-side-title">{t.ui.posOpenTabs}</h3>
           <div className="pos-opentabs">
-            {tabs.map((tab) => {
+            {tabs.filter((tab) => tab.orderType === selectedOrderType).map((tab) => {
               const tabTotal = tab.cart.reduce((sum, line) => {
                 const product = productsById.get(line.productId)
                 return sum + (product ? cents(product.price) * line.quantity : 0)
@@ -911,7 +1250,10 @@ export default function PosPage({
                     type="button"
                     role="tab"
                     aria-selected={tab.id === activeTab?.id}
-                    onClick={() => setActiveTabId(tab.id)}
+                    onClick={() => {
+                      setActiveTabId(tab.id)
+                      setLastTabByType((current) => ({ ...current, [tab.orderType]: tab.id }))
+                    }}
                   >
                     <strong>{tab.customerName.trim() || tab.label}</strong>
                     <small>

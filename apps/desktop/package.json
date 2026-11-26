@@ -1,0 +1,60 @@
+{
+  "name": "@metrivo/desktop",
+  "version": "1.2.6",
+  "private": true,
+  "author": "Metrivo",
+  "description": "Windows desktop shell for the hosted Metrivo application",
+  "main": "src/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.cjs",
+    "dist:activation-manager": "node scripts/build-activation-manager.cjs",
+    "license:keygen": "node scripts/generate-activation-key.cjs",
+    "license:issue": "node scripts/issue-activation.cjs",
+    "prepare:runtime": "node scripts/prepare-runtime.cjs",
+    "dist:win": "npm run prepare:runtime && electron-builder --win nsis"
+  },
+  "devDependencies": {
+    "electron": "^45.2.3",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.metrivo.desktop",
+    "productName": "Metrivo",
+    "asar": false,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": ".runtime/api",
+        "to": "api"
+      },
+      {
+        "from": ".runtime/web",
+        "to": "web"
+      },
+      {
+        "from": ".runtime/activation-config.json",
+        "to": "activation-config.json"
+      }
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  },
+  "dependencies": {
+    "embedded-postgres": "17.11.0-beta.19"
+  }
+}

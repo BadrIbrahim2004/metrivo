@@ -2,6 +2,7 @@ services:
   db:
     image: postgres:18
     environment:
+      # Bootstrap/admin login for local PostgreSQL; never use it as the API role.
       POSTGRES_USER: metrivo
       POSTGRES_PASSWORD: metrivo_dev_password_change_me
       POSTGRES_DB: metrivo_dev

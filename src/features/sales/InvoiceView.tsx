@@ -35,6 +35,12 @@ export interface InvoiceData {
   discount?: string
   surcharge?: string
   customerName?: string | null
+  customerPhone?: string | null
+  deliveryAddress?: string | null
+  tableNumber?: string | null
+  orderNote?: string | null
+  orderType?: 'TAKEAWAY' | 'DINE_IN' | 'DELIVERY'
+  deliveryFee?: string
   adjustmentReason?: string | null
   cashReceived?: string | null
   changeDue?: string | null
@@ -79,10 +85,14 @@ export default function InvoiceView({
 }: InvoiceViewProps) {
   const copy = t.invoice
   const onCloseRef = useRef(onClose)
+  const paperRef = useRef<HTMLDivElement>(null)
+  const autoPrintStartedRef = useRef(false)
   const logoDataUrl = receiptSettings?.receiptLogoDataUrl
   const displayName = receiptSettings?.receiptDisplayName
   const hasAdjustment =
-    cents(invoice.discount ?? '0') > 0 || cents(invoice.surcharge ?? '0') > 0
+    cents(invoice.discount ?? '0') > 0 ||
+    cents(invoice.surcharge ?? '0') > 0 ||
+    cents(invoice.deliveryFee ?? '0') > 0
 
   const printedAt = useMemo(
     () => new Date().toLocaleString(numberLocale(language)),
@@ -111,11 +121,36 @@ export default function InvoiceView({
   }, [onClose])
 
   useEffect(() => {
-    if (!autoPrint) return
+    const handleBeforePrint = () => {
+      const paper = paperRef.current
+      if (!paper) return
+
+      const heightMm = Math.ceil((paper.scrollHeight * 25.4) / 96 + 2)
+      let printPageStyle = document.getElementById('invoice-print-page-size')
+
+      if (!printPageStyle) {
+        printPageStyle = document.createElement('style')
+        printPageStyle.id = 'invoice-print-page-size'
+        document.head.appendChild(printPageStyle)
+      }
+
+      printPageStyle.textContent = `@page { size: 80mm ${heightMm}mm; margin: 0; }`
+    }
+
+    window.addEventListener('beforeprint', handleBeforePrint)
+    return () => window.removeEventListener('beforeprint', handleBeforePrint)
+  }, [])
+
+  useEffect(() => {
+    if (!autoPrint || autoPrintStartedRef.current) return
 
     const handleAfterPrint = () => onCloseRef.current()
     window.addEventListener('afterprint', handleAfterPrint)
-    const timer = window.setTimeout(() => window.print(), 250)
+    const timer = window.setTimeout(() => {
+      if (autoPrintStartedRef.current) return
+      autoPrintStartedRef.current = true
+      window.print()
+    }, 250)
 
     return () => {
       window.clearTimeout(timer)
@@ -152,7 +187,7 @@ export default function InvoiceView({
           </div>
         </div>
 
-        <div className="invoice-paper" aria-label={copy.title}>
+        <div ref={paperRef} className="invoice-paper" aria-label={copy.title}>
           <header className="invoice-header">
             {logoDataUrl ? (
               <img
@@ -190,10 +225,44 @@ export default function InvoiceView({
                 )}
               </dd>
             </div>
+            {invoice.orderType ? (
+              <div>
+                <dt>{copy.orderType}</dt>
+                <dd>{({
+                  TAKEAWAY: t.ui.posOrderTakeaway,
+                  DINE_IN: t.ui.posOrderDineIn,
+                  DELIVERY: t.ui.posOrderDelivery,
+                })[invoice.orderType]}</dd>
+              </div>
+            ) : null}
+            {invoice.tableNumber ? (
+              <div>
+                <dt>{copy.table}</dt>
+                <dd>{invoice.tableNumber}</dd>
+              </div>
+            ) : null}
             {invoice.customerName ? (
               <div>
                 <dt>{copy.customer}</dt>
                 <dd>{invoice.customerName}</dd>
+              </div>
+            ) : null}
+            {invoice.customerPhone ? (
+              <div>
+                <dt>{copy.phone}</dt>
+                <dd>{invoice.customerPhone}</dd>
+              </div>
+            ) : null}
+            {invoice.deliveryAddress ? (
+              <div>
+                <dt>{copy.address}</dt>
+                <dd>{invoice.deliveryAddress}</dd>
+              </div>
+            ) : null}
+            {invoice.orderNote ? (
+              <div>
+                <dt>{copy.orderNote}</dt>
+                <dd>{invoice.orderNote}</dd>
               </div>
             ) : null}
             {invoice.paymentMethod ? (
@@ -213,6 +282,12 @@ export default function InvoiceView({
           </dl>
 
           <table className="invoice-lines">
+            <colgroup>
+              <col className="invoice-column-item" />
+              <col className="invoice-column-quantity" />
+              <col className="invoice-column-price" />
+              <col className="invoice-column-total" />
+            </colgroup>
             <thead>
               <tr>
                 <th scope="col">{copy.item}</th>
@@ -229,8 +304,16 @@ export default function InvoiceView({
                     <small className="invoice-item-sku">{item.productSku}</small>
                   </td>
                   <td className="num">{item.quantity}</td>
-                  <td className="num">{money(cents(item.unitPrice), language)}</td>
-                  <td className="num">{money(cents(item.lineTotal), language)}</td>
+                  <td className="num">
+                    <span className="invoice-line-money" dir="ltr">
+                      {money(cents(item.unitPrice), language)}
+                    </span>
+                  </td>
+                  <td className="num">
+                    <span className="invoice-line-money" dir="ltr">
+                      {money(cents(item.lineTotal), language)}
+                    </span>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -259,6 +342,12 @@ export default function InvoiceView({
               <div>
                 <dt>{copy.adjustmentReason}</dt>
                 <dd>{invoice.adjustmentReason}</dd>
+              </div>
+            ) : null}
+            {cents(invoice.deliveryFee ?? '0') > 0 ? (
+              <div>
+                <dt>{copy.deliveryFee}</dt>
+                <dd>+{money(cents(invoice.deliveryFee ?? '0'), language)}</dd>
               </div>
             ) : null}
             <div className="invoice-grand">

@@ -166,6 +166,12 @@ export class ReportsService {
         FROM "Product" p
         WHERE p."tenantId" = ${tenantId}
           AND p."isActive" = TRUE
+          AND EXISTS (
+            SELECT 1 FROM "ProductBranch" pb
+            WHERE pb."tenantId" = p."tenantId"
+              AND pb."productId" = p.id
+              AND pb."branchId" = ${branchId}
+          )
           AND COALESCE((
             SELECT SUM(m."quantityDelta") FROM "InventoryMovement" m
             WHERE m."productId" = p.id AND m."tenantId" = p."tenantId"
@@ -303,6 +309,12 @@ export class ReportsService {
          AND m."tenantId" = p."tenantId"
          AND m."branchId" = ${branchId}
         WHERE p."tenantId" = ${tenantId} AND p."isActive" = TRUE
+          AND EXISTS (
+            SELECT 1 FROM "ProductBranch" pb
+            WHERE pb."tenantId" = p."tenantId"
+              AND pb."productId" = p.id
+              AND pb."branchId" = ${branchId}
+          )
         GROUP BY p.id, p.name, p.sku, p.type
         ORDER BY p.name, p.id
         LIMIT 500

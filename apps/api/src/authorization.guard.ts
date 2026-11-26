@@ -8,6 +8,7 @@ import {
 import { Reflector } from '@nestjs/core'
 import { randomUUID } from 'node:crypto'
 import { PrismaService } from './prisma.service'
+import { featureModuleForPermission } from './feature-modules'
 import {
   IS_PUBLIC_ROUTE,
   AUTHENTICATED_ONLY,
@@ -15,6 +16,7 @@ import {
   PLATFORM_PERMISSION,
   TENANT_PERMISSION,
   TENANT_OWNER_ONLY,
+  TENANT_FEATURE_MODULE,
 } from './authz.decorator'
 
 interface AuthorizationRequest {
@@ -47,6 +49,10 @@ export class AuthorizationGuard implements CanActivate {
     )
     const tenantOwnerOnly = this.reflector.getAllAndOverride<boolean>(
       TENANT_OWNER_ONLY,
+      targets,
+    )
+    const tenantFeatureModule = this.reflector.getAllAndOverride<string>(
+      TENANT_FEATURE_MODULE,
       targets,
     )
     const platformOwnerOnly =
@@ -147,6 +153,9 @@ export class AuthorizationGuard implements CanActivate {
       if (!ownerRows[0]?.allowed) {
         throw new ForbiddenException('Tenant owner required')
       }
+      if (tenantFeatureModule) {
+        await this.assertFeatureModuleEnabled(tenantId, tenantFeatureModule)
+      }
       return true
     }
 
@@ -172,6 +181,11 @@ export class AuthorizationGuard implements CanActivate {
     `
 
     if (membershipRows[0]?.allowed) {
+      await this.assertFeatureModuleEnabled(
+        tenantId,
+        tenantFeatureModule ??
+          (tenantPermission ? featureModuleForPermission(tenantPermission) : null),
+      )
       return true
     }
 
@@ -230,6 +244,12 @@ export class AuthorizationGuard implements CanActivate {
       throw new ForbiddenException('Tenant permission required')
     }
 
+    await this.assertFeatureModuleEnabled(
+      tenantId,
+      tenantFeatureModule ??
+        (tenantPermission ? featureModuleForPermission(tenantPermission) : null),
+    )
+
     const resource = `${request.method ?? 'UNKNOWN'} ${request.route?.path ?? ''}`.slice(
       0,
       500,
@@ -242,5 +262,36 @@ export class AuthorizationGuard implements CanActivate {
          ${tenantPermission}, ${grant.reason}, ${resource})
     `
     return true
+  }
+
+  private async assertFeatureModuleEnabled(
+    tenantId: string,
+    moduleKey: string | null,
+  ): Promise<void> {
+    if (!moduleKey) return
+
+    const rows = await this.prisma.$queryRaw<Array<{ allowed: boolean }>>`
+      SELECT EXISTS (
+        SELECT 1
+        FROM "TenantSubscriptionModule" tsm
+        JOIN "TenantSubscription" ts ON ts."tenantId" = tsm."tenantId"
+        JOIN "SubscriptionPlan" plan ON plan.id = ts."planId"
+        WHERE tsm."tenantId" = ${tenantId}
+          AND tsm."moduleKey" = ${moduleKey}
+          AND (
+            (ts.status = 'TRIAL' AND ts."trialEndsAt" >= CURRENT_TIMESTAMP)
+            OR (
+              ts.status = 'ACTIVE'
+              AND (
+                plan.period = 'LIFETIME'
+                OR ts."currentPeriodEnd" >= CURRENT_TIMESTAMP
+              )
+            )
+          )
+      ) AS allowed
+    `
+    if (!rows[0]?.allowed) {
+      throw new ForbiddenException('Feature is not included in the shop subscription')
+    }
   }
 }

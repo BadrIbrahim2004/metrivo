@@ -10,13 +10,14 @@ export type PageKey =
   | 'sales'
   | 'products'
   | 'inventory'
+  | 'transfers'
   | 'customers'
   | 'suppliers'
   | 'finance'
   | 'expenses'
   | 'production'
   | 'reports'
-  | 'settings'
+  | 'staff'
 
 export type TransactionStatus =
   | 'completed'

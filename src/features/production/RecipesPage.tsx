@@ -9,7 +9,9 @@ interface ProductRow {
   id: string
   name: string
   sku: string
-  type: 'RETAIL' | 'INGREDIENT'
+  type: 'RAW_MATERIAL' | 'FINISHED_GOOD' | 'RECIPE_PRODUCT'
+  baseUnit: string
+  unitConversions?: Array<{ unitCode: string; factorToBase: string }>
   price: string
   stock?: string
 }
@@ -19,6 +21,8 @@ interface RecipeItem {
   ingredientId: string
   ingredientName: string
   quantity: string
+  unitCode: string
+  baseQuantity: string
   wastePercent: string
   unitCost: string
   lineCost: string
@@ -39,6 +43,7 @@ interface WasteRow {
   productId: string
   productName: string
   quantity: string
+  unitCode: string
   reason: string
   costImpact: string
   status: 'ACTIVE' | 'VOIDED'
@@ -81,8 +86,8 @@ export default function RecipesPage({
   const [waste, setWaste] = useState<WasteRow[]>([])
   const [selectedProductId, setSelectedProductId] = useState('')
   const [yieldQuantity, setYieldQuantity] = useState('1')
-  const [items, setItems] = useState<Array<{ ingredientId: string; quantity: string; wastePercent: string }>>([])
-  const [wasteForm, setWasteForm] = useState({ productId: '', quantity: '', reason: '' })
+  const [items, setItems] = useState<Array<{ ingredientId: string; quantity: string; unitCode: string; wastePercent: string }>>([])
+  const [wasteForm, setWasteForm] = useState({ productId: '', quantity: '', unitCode: '', reason: '' })
   const [batches, setBatches] = useState<BatchRow[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -134,7 +139,7 @@ export default function RecipesPage({
   }, [token, basePath, copy.requestFailed, onSessionExpired])
 
   function addItem() {
-    setItems((current) => [...current, { ingredientId: '', quantity: '', wastePercent: '0' }])
+    setItems((current) => [...current, { ingredientId: '', quantity: '', unitCode: '', wastePercent: '0' }])
   }
 
   function removeItem(index: number) {
@@ -155,6 +160,7 @@ export default function RecipesPage({
           items: items.map((item) => ({
             ingredientId: item.ingredientId,
             quantity: item.quantity,
+            unitCode: item.unitCode || undefined,
             wastePercent: item.wastePercent || '0',
           })),
         }),
@@ -219,7 +225,7 @@ export default function RecipesPage({
         headers: { 'Idempotency-Key': `waste-${crypto.randomUUID()}` },
         body: JSON.stringify(wasteForm),
       })
-      setWasteForm({ productId: '', quantity: '', reason: '' })
+      setWasteForm({ productId: '', quantity: '', unitCode: '', reason: '' })
       await loadState()
       setNotice(copy.wasteRecorded)
     } catch {
@@ -233,8 +239,31 @@ export default function RecipesPage({
     onSessionExpired()
   }
 
-  const ingredients = products.filter((product) => product.type === 'INGREDIENT')
-  const retailProducts = products.filter((product) => product.type === 'RETAIL')
+  const ingredients = products.filter((product) => product.type === 'RAW_MATERIAL')
+  const retailProducts = products.filter((product) => product.type === 'RECIPE_PRODUCT')
+
+  function unitsFor(product?: ProductRow): string[] {
+    if (!product) return []
+    const standardUnits = product.baseUnit === 'g'
+      ? ['g', 'kg', 'mg']
+      : product.baseUnit === 'ml'
+        ? ['ml', 'l']
+        : ['piece']
+    return [...new Set([product.baseUnit, ...standardUnits, ...(product.unitConversions ?? []).map((item) => item.unitCode)])]
+  }
+
+  function editRecipe(recipe: RecipeRow) {
+    setSelectedProductId(recipe.productId)
+    setYieldQuantity(String(recipe.yieldQuantity))
+    setItems(recipe.items.map((item) => ({
+      ingredientId: item.ingredientId,
+      quantity: item.quantity,
+      unitCode: item.unitCode,
+      wastePercent: item.wastePercent,
+    })))
+    setNotice('')
+    setError('')
+  }
 
   return (
     <section className="page-content recipes-page">
@@ -299,18 +328,30 @@ export default function RecipesPage({
                     <option value="">â€”</option>
                     {ingredients.map((ingredient) => (
                       <option key={ingredient.id} value={ingredient.id}>
-                        {ingredient.name} ({ingredient.stock ?? '0'})
+                        {ingredient.name} ({ingredient.stock ?? '0'} {ingredient.baseUnit})
                       </option>
                     ))}
                   </select>
                 </label>
                 <label>{copy.quantity}
-                  <input type="number" min="0.001" step="0.001" required value={item.quantity}
+                  <input type="number" min="0.000001" step="0.000001" required value={item.quantity}
                     onChange={(event) => {
                       const next = [...items]
                       next[index] = { ...item, quantity: event.target.value }
                       setItems(next)
                     }} />
+                </label>
+                <label>{copy.unit}
+                    <select required value={item.unitCode} onChange={(event) => {
+                      const next = [...items]
+                      next[index] = { ...item, unitCode: event.target.value }
+                      setItems(next)
+                    }}>
+                      <option value="">â€”</option>
+                      {unitsFor(ingredients.find((ingredient) => ingredient.id === item.ingredientId)).map((unit) => (
+                        <option key={unit} value={unit}>{unit}</option>
+                      ))}
+                    </select>
                 </label>
                 <label>{copy.wastePercent}
                   <input type="number" min="0" max="100" step="0.01" value={item.wastePercent}
@@ -349,10 +390,14 @@ export default function RecipesPage({
                       </span>
                       {recipe.items.map((item) => (
                         <span key={item.id}>
-                          {item.ingredientName}: {item.quantity} Ã— {money(item.unitCost, language)} = {money(item.lineCost, language)}
+                          {item.ingredientName}: {item.quantity} {item.unitCode} ({item.baseQuantity} {ingredients.find((ingredient) => ingredient.id === item.ingredientId)?.baseUnit ?? ''}) = {money(item.lineCost, language)}
                         </span>
                       ))}
                     </div>
+                    <button type="button" className="button-secondary" disabled={busy}
+                      onClick={() => editRecipe(recipe)}>
+                      {copy.editRecipe}
+                    </button>
                     <button type="button" className="button-secondary" disabled={busy}
                       onClick={() => void produce(recipe)}>
                       {copy.produce}
@@ -375,8 +420,17 @@ export default function RecipesPage({
               </select>
             </label>
             <label>{copy.quantity}
-              <input type="number" min="1" step="1" required value={wasteForm.quantity}
+              <input type="number" min="0.000001" step="0.000001" required value={wasteForm.quantity}
                 onChange={(event) => setWasteForm({ ...wasteForm, quantity: event.target.value })} />
+            </label>
+            <label>{copy.unit}
+              <select required value={wasteForm.unitCode}
+                onChange={(event) => setWasteForm({ ...wasteForm, unitCode: event.target.value })}>
+                <option value="">â€”</option>
+                {unitsFor(products.find((product) => product.id === wasteForm.productId)).map((unit) => (
+                  <option key={unit} value={unit}>{unit}</option>
+                ))}
+              </select>
             </label>
             <label>{copy.wasteReason}
               <input required maxLength={500} value={wasteForm.reason}
@@ -396,7 +450,7 @@ export default function RecipesPage({
                       <span>{entry.reason}</span>
                     </div>
                     <div className="cash-history-figures">
-                      <strong>{entry.quantity}</strong>
+                      <strong>{entry.quantity} {entry.unitCode}</strong>
                       <span>{money(entry.costImpact, language)}{entry.status === 'VOIDED' ? ` Â· ${copy.voided}` : ''}</span>
                     </div>
                     {entry.status === 'ACTIVE' && (

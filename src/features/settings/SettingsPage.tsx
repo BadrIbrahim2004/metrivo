@@ -25,6 +25,10 @@ interface RolesLoadResult {
 interface SettingsPageProps extends PageSession {
   t: AppTranslations
   language: Language
+  availableWorkspaces: PageSession['workspaces']
+  activeBranchId: string
+  onBranchChange: (branchId: string) => void
+  onManageStaff: () => void
   onExit: () => void
   onLanguageChange: () => void
 }
@@ -36,7 +40,11 @@ export default function SettingsPage({
   language,
   sessionToken,
   workspaces,
+  availableWorkspaces,
+  activeBranchId,
   onSessionExpired,
+  onBranchChange,
+  onManageStaff,
   onExit,
   onLanguageChange,
 }: SettingsPageProps) {
@@ -46,13 +54,15 @@ export default function SettingsPage({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [switchBranchId, setSwitchBranchId] = useState(activeBranchId)
+  const [canManageStaff, setCanManageStaff] = useState(false)
 
   // ---- Invite user ----
   const [inviteEmail, setInviteEmail] = useState('')
   const [roleId, setRoleId] = useState('')
   const [roles, setRoles] = useState<RoleRow[]>([])
   const [rolesLoadResult, setRolesLoadResult] = useState<RolesLoadResult | null>(null)
-  const branches: BranchRow[] = workspaces
+  const branches: BranchRow[] = availableWorkspaces
   const [branchId, setBranchId] = useState(session.branchId)
   const [inviteResult, setInviteResult] = useState('')
 
@@ -65,7 +75,8 @@ export default function SettingsPage({
   const receiptSettingsPath = workspaces[0]
     ? `/api/tenants/${encodeURIComponent(workspaces[0].tenantId)}/receipt-settings`
     : ''
-  const selectedWorkspace = workspaces.find((item) => item.branchId === branchId)
+  const activeTenantId = workspaces[0]?.tenantId ?? ''
+  const selectedWorkspace = availableWorkspaces.find((item) => item.branchId === branchId)
   const rolesLoading = Boolean(
     selectedWorkspace && rolesLoadResult?.tenantId !== selectedWorkspace.tenantId,
   )
@@ -74,6 +85,26 @@ export default function SettingsPage({
     rolesLoadResult?.tenantId === selectedWorkspace.tenantId &&
     rolesLoadResult.failed,
   )
+
+  useEffect(() => {
+    if (!activeTenantId || !token) return
+    let cancelled = false
+    authedFetch<{ isTenantOwner?: boolean }>(
+      `/api/auth/permissions?tenantId=${encodeURIComponent(activeTenantId)}`,
+      token,
+      onSessionExpired,
+    )
+      .then((result) => {
+        if (!cancelled) setCanManageStaff(Boolean(result.isTenantOwner))
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCanManageStaff(false)
+          setError(t.ui.settingsStaffAccessLoadFailed)
+        }
+      })
+    return () => { cancelled = true }
+  }, [activeTenantId, token, onSessionExpired, t.ui.settingsStaffAccessLoadFailed])
 
   useEffect(() => {
     if (!selectedWorkspace || !token) return
@@ -256,6 +287,36 @@ export default function SettingsPage({
         </button>
       </header>
 
+      {availableWorkspaces.length > 1 && (
+        <section className="settings-body settings-branch-switch">
+          <div className="settings-card">
+            <h2>{t.ui.settingsSwitchBranchTitle}</h2>
+            <p className="settings-hint">{t.ui.settingsSwitchBranchHint}</p>
+            <label>
+              {t.ui.settingsBranchLabel}
+              <select
+                value={switchBranchId}
+                onChange={(event) => setSwitchBranchId(event.target.value)}
+              >
+                {availableWorkspaces.map((workspace) => (
+                  <option key={workspace.branchId} value={workspace.branchId}>
+                    {workspace.tenantName} — {workspace.branchName}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="settings-confirm"
+              disabled={switchBranchId === activeBranchId}
+              onClick={() => onBranchChange(switchBranchId)}
+            >
+              {t.ui.settingsSwitchBranchBtn}
+            </button>
+          </div>
+        </section>
+      )}
+
       <nav className="page-tabs" aria-label={t.ui.settingsTabsLabel}>
         <button type="button" className={`page-tab ${tab === 'invite' ? 'page-tab-active' : ''}`}
           onClick={() => setTab('invite')}>{t.ui.tabsInvite}</button>
@@ -275,7 +336,21 @@ export default function SettingsPage({
         {error && <p className="product-error" role="alert">{error}</p>}
         {notice && <p className="product-success" role="status">{notice}</p>}
 
-        {tab === 'invite' && (
+        {tab === 'invite' && canManageStaff && (
+          <section className="settings-card">
+            <h2>{t.ui.settingsStaffManageTitle}</h2>
+            <p className="settings-hint">{t.ui.settingsStaffManageHint}</p>
+            <button
+              type="button"
+              className="settings-confirm"
+              onClick={onManageStaff}
+            >
+              {t.ui.settingsStaffManageBtn}
+            </button>
+          </section>
+        )}
+
+        {tab === 'invite' && !canManageStaff && (
           <section className="settings-card">
             <h2>{t.ui.settingsInviteTitle}</h2>
             <p className="settings-hint">{t.ui.settingsInviteHint}</p>

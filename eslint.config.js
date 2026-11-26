@@ -6,7 +6,14 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', '**/dist/**', 'apps/api/dist']),
+  globalIgnores([
+    'dist',
+    '**/dist/**',
+    'apps/api/dist',
+    'apps/desktop/.runtime/**',
+    'apps/desktop/release/**',
+    'fix-pos-moji.cjs',
+  ]),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

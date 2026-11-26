@@ -46,6 +46,7 @@ function requestHash() {
     lines: [{ productId: 'product-1', quantity: 2 }],
     discount: '100',
     paymentMethod: 'CASH',
+    orderType: 'TAKEAWAY',
   })
   return createHash('sha256').update(normalized).digest('hex')
 }
@@ -72,8 +73,11 @@ function permittedMock(
 
 function newSaleResponder(text: string) {
   if (text.includes('SELECT id, "requestHash"')) return []
-  if (text.includes('FROM "Product"') && text.includes('FOR UPDATE')) {
-    return [{ id: 'product-1', sku: 'CF-1', name: 'Coffee', price: '10.50' }]
+  if (text.includes('SELECT id, sku') && text.includes('FOR UPDATE')) {
+    return [{
+      id: 'product-1', sku: 'CF-1', name: 'Coffee', price: '10.50',
+      type: 'FINISHED_GOOD',
+    }]
   }
   if (text.includes('SUM("quantityDelta")')) return [{ quantity: '5' }]
   if (text.includes('SELECT id, "invoiceNumber"')) return [SALE]
@@ -82,6 +86,31 @@ function newSaleResponder(text: string) {
 }
 
 describe('SalesService', () => {
+  it('returns assigned product sections in the POS catalog', async () => {
+    const mock = permittedMock((text) =>
+      text.includes('FROM "Product" p')
+        ? [{
+          id: 'product-1',
+          sku: 'CAKE-1',
+          name: 'Chocolate cake',
+          category: 'Cakes',
+          price: '12.00',
+          stock: '4',
+          type: 'FINISHED_GOOD',
+        }]
+        : undefined,
+    )
+    const service = new SalesService(mock.prisma)
+
+    const catalog = await service.getCatalog('user-1', 'tenant-1', 'branch-1')
+
+    assert.equal(catalog[0].category, 'Cakes')
+    const query = mock.queryCalls.find((call) => call.text.includes('FROM "Product" p'))
+    assert.ok(query)
+    assert.match(query.text, /LEFT JOIN "ProductCategory"/)
+    assert.match(query.text, /category\.name AS category/)
+  })
+
   it('prices from the active product row and atomically writes invoice, snapshot, and stock movement', async () => {
     const mock = permittedMock(newSaleResponder)
     const service = new SalesService(mock.prisma)
@@ -131,7 +160,7 @@ describe('SalesService', () => {
   it('rejects a sale when the locked branch stock is insufficient', async () => {
     const mock = permittedMock((text) => {
       if (text.includes('SELECT id, "requestHash"')) return []
-      if (text.includes('FROM "Product"') && text.includes('FOR UPDATE')) {
+      if (text.includes('SELECT id, sku') && text.includes('FOR UPDATE')) {
         return [{ id: 'product-1', sku: 'CF-1', name: 'Coffee', price: '10.50' }]
       }
       if (text.includes('SUM("quantityDelta")')) return [{ quantity: '1' }]
@@ -142,6 +171,109 @@ describe('SalesService', () => {
     await assert.rejects(
       service.createSale('user-1', 'tenant-1', 'branch-1', KEY, INPUT),
       BadRequestException,
+    )
+    assert.equal(mock.executeCalls.length, 0)
+  })
+
+  it('deducts recipe ingredients with recipe waste in the sale transaction', async () => {
+    const mock = permittedMock((text) => {
+      if (text.includes('SELECT id, "requestHash"')) return []
+      if (text.includes('SELECT id, sku') && text.includes('FOR UPDATE')) {
+        return [{
+          id: 'product-1', sku: 'LATTE-1', name: 'Latte', price: '10.50',
+          type: 'RECIPE_PRODUCT',
+        }]
+      }
+      if (text.includes('FROM "Recipe"')) {
+        return [{ id: 'recipe-1', yieldQuantity: 1 }]
+      }
+      if (text.includes('FROM "RecipeItem"')) {
+        return [{
+          ingredientId: 'ingredient-1',
+          quantity: '18.000000',
+          wastePercent: '10.00',
+        }]
+      }
+      if (text.includes('SELECT name, type')) {
+        return [{ name: 'Coffee beans', type: 'RAW_MATERIAL' }]
+      }
+      if (text.includes('SUM("quantityDelta")')) {
+        return [{ quantity: '100.000000' }]
+      }
+      if (text.includes('SELECT id, "invoiceNumber"')) return [SALE]
+      if (text.includes('FROM "SaleItem"')) return [ITEM]
+      return []
+    })
+    const service = new SalesService(mock.prisma)
+
+    await service.createSale(
+      'user-1',
+      'tenant-1',
+      'branch-1',
+      KEY,
+      {
+        lines: [{ productId: 'product-1', quantity: 2 }],
+        discount: '0',
+        paymentMethod: 'CASH',
+      },
+    )
+
+    const movement = mock.executeCalls.find((call) =>
+      call.text.includes('INSERT INTO "InventoryMovement"'),
+    )
+    assert.ok(movement)
+    assert.ok(movement.values.includes('ingredient-1'))
+    assert.ok(movement.values.includes('-39.6'))
+    assert.equal(
+      mock.executeCalls.filter((call) =>
+        call.text.includes('INSERT INTO "InventoryMovement"'),
+      ).length,
+      1,
+    )
+  })
+
+  it('rejects recipe sales when any ingredient stock is insufficient', async () => {
+    const mock = permittedMock((text) => {
+      if (text.includes('SELECT id, "requestHash"')) return []
+      if (text.includes('SELECT id, sku') && text.includes('FOR UPDATE')) {
+        return [{
+          id: 'product-1', sku: 'LATTE-1', name: 'Latte', price: '10.50',
+          type: 'RECIPE_PRODUCT',
+        }]
+      }
+      if (text.includes('FROM "Recipe"')) {
+        return [{ id: 'recipe-1', yieldQuantity: 1 }]
+      }
+      if (text.includes('FROM "RecipeItem"')) {
+        return [{
+          ingredientId: 'ingredient-1',
+          quantity: '18.000000',
+          wastePercent: '10.00',
+        }]
+      }
+      if (text.includes('SELECT name, type')) {
+        return [{ name: 'Coffee beans', type: 'RAW_MATERIAL' }]
+      }
+      if (text.includes('SUM("quantityDelta")')) {
+        return [{ quantity: '39.599999' }]
+      }
+      return []
+    })
+    const service = new SalesService(mock.prisma)
+
+    await assert.rejects(
+      service.createSale(
+        'user-1',
+        'tenant-1',
+        'branch-1',
+        KEY,
+        {
+          lines: [{ productId: 'product-1', quantity: 2 }],
+          discount: '0',
+          paymentMethod: 'CASH',
+        },
+      ),
+      ConflictException,
     )
     assert.equal(mock.executeCalls.length, 0)
   })
@@ -172,6 +304,87 @@ describe('SalesService', () => {
     assert.ok(insert.values.includes('Nadia'))
     assert.ok(insert.values.includes('Service fee'))
     assert.ok(insert.values.includes('23.50'))
+  })
+
+  it('creates a delivery customer and includes the delivery fee in the server total', async () => {
+    const mock = permittedMock((text) => {
+      if (text.includes('SELECT id, name, phone') && text.includes('FROM "Customer"')) {
+        return []
+      }
+      return newSaleResponder(text)
+    })
+    const service = new SalesService(mock.prisma)
+
+    await service.createSale(
+      'user-1',
+      'tenant-1',
+      'branch-1',
+      KEY,
+      {
+        ...INPUT,
+        orderType: 'DELIVERY',
+        customerName: 'Nadia',
+        customerPhone: '٠١٠١٢٣٤٥٦٧٨',
+        deliveryAddress: 'Main street',
+        deliveryFee: '2.50',
+      },
+    )
+
+    assert.equal(mock.executeCalls.length, 4)
+    assert.match(mock.executeCalls[0].text, /INSERT INTO "Customer"/)
+    const saleInsert = mock.executeCalls.find((call) => call.text.includes('INSERT INTO "Sale"'))
+    assert.ok(saleInsert)
+    assert.match(saleInsert.text, /"deliveryFee"/)
+    assert.match(saleInsert.text, /"customerId"/)
+    assert.ok(saleInsert.values.includes('2.50'))
+    assert.ok(saleInsert.values.includes('22.50'))
+    assert.ok(saleInsert.values.includes('Main street'))
+  })
+
+  it('rejects a delivery name or phone already assigned to a different customer', async () => {
+    const mock = permittedMock((text) => {
+      if (text.includes('SELECT id, "requestHash"')) return []
+      if (text.includes('SELECT id, name, phone') && text.includes('FROM "Customer"')) {
+        return [{ id: 'existing', name: 'Nadia', phone: '01000000000' }]
+      }
+      return []
+    })
+    const service = new SalesService(mock.prisma)
+
+    await assert.rejects(
+      service.createSale(
+        'user-1',
+        'tenant-1',
+        'branch-1',
+        KEY,
+        {
+          ...INPUT,
+          orderType: 'DELIVERY',
+          customerName: 'Nadia',
+          customerPhone: '01012345678',
+          deliveryAddress: 'Main street',
+        },
+      ),
+      ConflictException,
+    )
+    assert.equal(mock.executeCalls.length, 0)
+  })
+
+  it('requires delivery customer details before opening a sale transaction', async () => {
+    const mock = permittedMock()
+    const service = new SalesService(mock.prisma)
+
+    await assert.rejects(
+      service.createSale(
+        'user-1',
+        'tenant-1',
+        'branch-1',
+        KEY,
+        { ...INPUT, orderType: 'DELIVERY' },
+      ),
+      BadRequestException,
+    )
+    assert.equal(mock.transactionCount, 0)
   })
 
   it('stores the cash tender and computes the customer change from the server total', async () => {
@@ -336,7 +549,10 @@ describe('SalesService', () => {
         }
         if (call.text.includes('SELECT id, "requestHash"')) return []
         if (call.text.includes('FROM "Product"') && call.text.includes('FOR UPDATE')) {
-          return [{ id: 'product-1', sku: 'CF-1', name: 'Coffee', price: '10.50' }]
+          return [{
+            id: 'product-1', sku: 'CF-1', name: 'Coffee', price: '10.50',
+            type: 'FINISHED_GOOD',
+          }]
         }
         if (call.text.includes('SUM("quantityDelta")')) {
           return [{ quantity: String(available) }]

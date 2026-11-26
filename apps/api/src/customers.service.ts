@@ -13,6 +13,11 @@ import {
   ListCustomersDto,
   UpdateCustomerDto,
 } from "./customers.dto";
+import {
+  lockCustomerIdentity,
+  normalizeCustomerName,
+  normalizeCustomerPhone,
+} from "./customer-identity";
 
 export const CUSTOMERS_READ_PERMISSION = "customers.read";
 export const CUSTOMERS_MANAGE_PERMISSION = "customers.manage";
@@ -22,6 +27,7 @@ export interface CustomerRow {
   tenantId: string;
   name: string;
   phone: string | null;
+  address: string | null;
   isActive: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -54,6 +60,7 @@ export class CustomersService {
     if (phone && phone.length > 40) {
       throw new BadRequestException("Invalid customer phone");
     }
+    const address = input.address?.trim() || null;
     return this.prisma.$transaction(async (tx) => {
       await this.assertBranchPermission(
         tx,
@@ -62,25 +69,34 @@ export class CustomersService {
         branchId,
         CUSTOMERS_MANAGE_PERMISSION,
       );
-      if (phone) {
-        const duplicate = await tx.$queryRaw<Array<{ id: string }>>`
-          SELECT id FROM "Customer"
-          WHERE "tenantId" = ${tenantId} AND phone = ${phone}
-        `;
-        if (duplicate[0]) {
-          throw new ConflictException(
-            "A customer with this phone number already exists",
-          );
-        }
+      await lockCustomerIdentity(tx, tenantId, name, phone);
+      const duplicate = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "Customer"
+        WHERE "tenantId" = ${tenantId}
+          AND (
+            lower(btrim(name)) = ${normalizeCustomerName(name)}
+            OR (
+              ${normalizeCustomerPhone(phone ?? '')} <> ''
+              AND regexp_replace(
+                translate(COALESCE(phone, ''), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789'),
+                '[^0-9]', '', 'g'
+              ) = ${normalizeCustomerPhone(phone ?? '')}
+            )
+          )
+      `;
+      if (duplicate[0]) {
+        throw new ConflictException(
+          "A customer with this name or phone number already exists",
+        );
       }
       const rows = await tx.$queryRaw<CustomerRow[]>`
         INSERT INTO "Customer"
-          (id, "tenantId", name, phone, "isActive", "createdByUserId",
+          (id, "tenantId", name, phone, address, "isActive", "createdByUserId",
            "createdAt", "updatedAt")
         VALUES
-          (${randomUUID()}, ${tenantId}, ${name}, ${phone}, TRUE,
+          (${randomUUID()}, ${tenantId}, ${name}, ${phone}, ${address}, TRUE,
            ${actorUserId}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-        RETURNING id, "tenantId", name, phone, "isActive", "createdAt", "updatedAt"
+        RETURNING id, "tenantId", name, phone, address, "isActive", "createdAt", "updatedAt"
       `;
       return rows[0];
     });
@@ -105,7 +121,7 @@ export class CustomersService {
         CUSTOMERS_READ_PERMISSION,
       );
       return tx.$queryRaw<CustomerRow[]>`
-        SELECT id, "tenantId", name, phone, "isActive", "createdAt", "updatedAt"
+        SELECT id, "tenantId", name, phone, address, "isActive", "createdAt", "updatedAt"
         FROM "Customer"
         WHERE "tenantId" = ${tenantId}
           AND (${input?.includeInactive === true} OR "isActive" = TRUE)
@@ -133,7 +149,7 @@ export class CustomersService {
         CUSTOMERS_READ_PERMISSION,
       );
       const customers = await tx.$queryRaw<CustomerRow[]>`
-        SELECT id, "tenantId", name, phone, "isActive", "createdAt", "updatedAt"
+        SELECT id, "tenantId", name, phone, address, "isActive", "createdAt", "updatedAt"
         FROM "Customer"
         WHERE id = ${customerId} AND "tenantId" = ${tenantId}
       `;
@@ -162,8 +178,14 @@ export class CustomersService {
     if (!input || Object.keys(input).length === 0) {
       throw new BadRequestException("At least one customer field is required");
     }
-    if (input.name !== undefined && !input.name.trim()) {
+    if (input.name !== undefined && (!input.name.trim() || input.name.trim().length > 200)) {
       throw new BadRequestException("Customer name cannot be empty");
+    }
+    if (input.phone !== undefined && (input.phone?.trim().length ?? 0) > 40) {
+      throw new BadRequestException("Invalid customer phone");
+    }
+    if (input.address !== undefined && (input.address?.trim().length ?? 0) > 500) {
+      throw new BadRequestException("Invalid customer address");
     }
     return this.prisma.$transaction(async (tx) => {
       await this.assertBranchPermission(
@@ -174,7 +196,7 @@ export class CustomersService {
         CUSTOMERS_MANAGE_PERMISSION,
       );
       const current = await tx.$queryRaw<CustomerRow[]>`
-        SELECT id, "tenantId", name, phone, "isActive", "createdAt", "updatedAt"
+        SELECT id, "tenantId", name, phone, address, "isActive", "createdAt", "updatedAt"
         FROM "Customer"
         WHERE id = ${customerId} AND "tenantId" = ${tenantId}
         FOR UPDATE
@@ -185,25 +207,37 @@ export class CustomersService {
         input.phone === undefined
           ? customer.phone
           : input.phone?.trim() || null;
-      if (nextPhone && nextPhone !== customer.phone) {
-        const duplicate = await tx.$queryRaw<Array<{ id: string }>>`
-          SELECT id FROM "Customer"
-          WHERE "tenantId" = ${tenantId} AND phone = ${nextPhone} AND id <> ${customerId}
-        `;
-        if (duplicate[0]) {
-          throw new ConflictException(
-            "A customer with this phone number already exists",
-          );
-        }
+      const nextName = input.name === undefined ? customer.name : input.name.trim();
+      await lockCustomerIdentity(tx, tenantId, nextName, nextPhone);
+      const duplicate = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "Customer"
+        WHERE "tenantId" = ${tenantId}
+          AND id <> ${customerId}
+          AND (
+            lower(btrim(name)) = ${normalizeCustomerName(nextName)}
+            OR (
+              ${normalizeCustomerPhone(nextPhone ?? '')} <> ''
+              AND regexp_replace(
+                translate(COALESCE(phone, ''), '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹', '01234567890123456789'),
+                '[^0-9]', '', 'g'
+              ) = ${normalizeCustomerPhone(nextPhone ?? '')}
+            )
+          )
+      `;
+      if (duplicate[0]) {
+        throw new ConflictException(
+          "A customer with this name or phone number already exists",
+        );
       }
       const rows = await tx.$queryRaw<CustomerRow[]>`
         UPDATE "Customer"
-        SET name = ${input.name === undefined ? customer.name : input.name.trim()},
+        SET name = ${nextName},
             phone = ${nextPhone},
+            address = ${input.address === undefined ? customer.address : input.address?.trim() || null},
             "isActive" = ${input.isActive === undefined ? customer.isActive : input.isActive},
             "updatedAt" = CURRENT_TIMESTAMP
         WHERE id = ${customerId} AND "tenantId" = ${tenantId}
-        RETURNING id, "tenantId", name, phone, "isActive", "createdAt", "updatedAt"
+        RETURNING id, "tenantId", name, phone, address, "isActive", "createdAt", "updatedAt"
       `;
       return rows[0];
     });

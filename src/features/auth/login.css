@@ -313,3 +313,101 @@
     padding-top: 7px;
   }
 }
+
+.login-screen-desktop {
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: 20px;
+  overflow: hidden;
+}
+
+.login-screen-desktop .login-card {
+  width: min(560px, 100%);
+  padding: 24px 26px;
+  gap: 14px;
+  border-radius: 18px;
+}
+
+.login-screen-desktop .login-brand {
+  gap: 4px;
+}
+
+.login-screen-desktop .login-brand-mark {
+  width: 42px;
+  height: 42px;
+}
+
+.login-screen-desktop .login-brand h1 {
+  font-size: 24px;
+}
+
+.login-screen-desktop .login-language {
+  inset-block-start: 10px;
+  inset-inline-end: 10px;
+  padding: 5px 9px;
+  font-size: 11px;
+}
+
+.login-screen-desktop .login-tagline {
+  font-size: 12px;
+}
+
+.login-screen-desktop .login-form {
+  gap: 10px;
+}
+
+.login-password-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 144px;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.login-password-entry .login-password {
+  min-width: 0;
+}
+
+.login-password-entry .login-password input {
+  min-height: 100%;
+}
+
+.login-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.login-keypad button {
+  min-width: 0;
+  min-height: 34px;
+  padding: 4px;
+  border: 1px solid #dfe7df;
+  border-radius: 8px;
+  background: #f7faf7;
+  color: #355b40;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+
+.login-keypad button:hover {
+  border-color: #9ab59f;
+  background: #eaf2eb;
+}
+
+.login-keypad .login-keypad-action {
+  color: #68756c;
+  font-size: 13px;
+}
+
+.login-screen-desktop .login-submit {
+  min-height: 44px;
+  padding: 9px;
+}
+
+@media (max-height: 620px) {
+  .login-screen-desktop {
+    overflow-y: auto;
+  }
+}

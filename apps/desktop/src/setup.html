@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8">
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self'; script-src 'self';"
+    >
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>إعداد Metrivo</title>
+    <link rel="stylesheet" href="setup.css">
+  </head>
+  <body>
+    <main class="setup-card">
+      <div class="brand-mark" aria-hidden="true">M</div>
+      <p class="eyebrow">METRIVO DESKTOP</p>
+      <h1 id="setup-title">اختار طريقة تشغيل Metrivo</h1>
+      <p id="setup-intro" class="intro">اختار طريقة التشغيل. وضع لوكال يحفظ بيانات محل واحد على هذا الجهاز، ووضع السيرفر يربط الأجهزة ببيانات مشتركة.</p>
+      <form id="server-form">
+        <section id="mode-setup-page">
+          <fieldset class="mode-picker">
+            <legend>طريقة التشغيل</legend>
+            <label class="mode-choice">
+              <input type="radio" name="mode" value="local" required>
+              <span>
+                <strong>لوكال على الجهاز ده</strong>
+                <small>البيانات وقاعدة البيانات تفضل على الكمبيوتر ده فقط. مش متاحة لأجهزة تانية على الشبكة.</small>
+              </span>
+            </label>
+            <label class="mode-choice">
+              <input type="radio" name="mode" value="server" required>
+              <span>
+                <strong>سيرفر</strong>
+                <small>اتصل بسيرفر Metrivo موجود عشان تستخدم حساباته وبياناته.</small>
+              </span>
+            </label>
+          </fieldset>
+
+          <div id="server-fields" class="conditional-fields" hidden>
+            <label for="server-url">رابط الموقع</label>
+            <input id="server-url" name="serverUrl" type="url"
+              placeholder="https://metrivo.example.com" autocomplete="url">
+          </div>
+
+          <div id="local-fields" class="conditional-fields" hidden>
+            <div id="activation-fields" class="activation-fields">
+              <p class="owner-note">اتصل بالإنترنت واطلب رمزًا لمرة واحدة. سنرسله إلى بريد المالك المسجل؛ صلاحية الرمز 5 دقائق، وبعد التفعيل يعمل Local دون إنترنت.</p>
+              <label for="device-id">معرّف هذا الجهاز</label>
+              <input id="device-id" type="text" readonly autocomplete="off">
+              <button id="request-activation-code" type="button">إرسال رمز التفعيل إلى بريد المالك</button>
+              <small id="activation-code-status" class="field-help" role="status"></small>
+              <label for="activation-code">رمز التفعيل المكوّن من 6 أرقام</label>
+              <input id="activation-code" name="activationCode" type="text"
+                inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
+                autocomplete="one-time-code">
+            </div>
+            <p id="local-ready-note" class="owner-note" hidden></p>
+          </div>
+        </section>
+
+        <section id="local-owner-page" class="owner-fields" hidden>
+          <h2>بيانات المحل وحساب الدخول</h2>
+          <p id="owner-note" class="owner-note">أدخل بيانات المحل، وبعدها هنعيد تشغيل Metrivo لفتح صفحة تسجيل الدخول.</p>
+          <label for="store-name">اسم المحل</label>
+          <input id="store-name" name="storeName" type="text"
+            autocomplete="organization" maxlength="200">
+          <label for="branch-name">اسم الفرع</label>
+          <input id="branch-name" name="branchName" type="text"
+            autocomplete="off" maxlength="200">
+          <label for="owner-name">اسم صاحب المحل</label>
+          <input id="owner-name" name="ownerName" type="text"
+            autocomplete="name" maxlength="200">
+          <label for="owner-username">اسم المستخدم</label>
+          <input id="owner-username" name="ownerUsername" type="text"
+            autocomplete="username" autocapitalize="none" spellcheck="false"
+            pattern="[A-Za-z0-9._-]{3,32}" minlength="3" maxlength="32">
+          <label for="owner-email">بريد صاحب المحل</label>
+          <input id="owner-email" name="ownerEmail" type="email"
+            autocomplete="email" maxlength="254">
+          <label for="owner-password">كلمة مرور صاحب المحل</label>
+          <input id="owner-password" name="ownerPassword" type="password"
+            autocomplete="new-password" minlength="6">
+          <small class="field-help">اسم المستخدم فريد، ويقبل حروفًا إنجليزية وأرقامًا ونقطة وشرطة. كلمة المرور 6 أحرف على الأقل.</small>
+          <small class="field-help">سيُنشأ المحل والفرع وحساب المالك محليًا بدون خطة اشتراك أو تجربة.</small>
+        </section>
+
+        <p id="form-error" class="form-error" role="alert" hidden></p>
+        <p id="form-status" class="form-status" role="status" hidden></p>
+        <button id="submit-button" type="submit">حفظ وتشغيل Metrivo</button>
+      </form>
+      <p id="security-note" class="security-note">تفعيل Local يحتاج اتصالًا بالإنترنت أول مرة فقط. وضع السيرفر يستخدم حساب الموقع.</p>
+    </main>
+    <script src="setup.js"></script>
+  </body>
+</html>

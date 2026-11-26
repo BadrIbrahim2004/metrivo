@@ -14,14 +14,35 @@ describe('LoginDto', () => {
     assert.equal(normalizeEmail(' Iİ@Example.COM '), 'ii̇@example.com')
   })
 
-  it('trims and lowercases email without modifying the password', async () => {
+  it('normalizes legacy email login and the shared identifier without modifying the password', async () => {
     const dto = plainToInstance(LoginDto, {
       email: '  User.Name+Shop@Example.COM  ',
       password: ' exact password ',
     })
 
     assert.equal(dto.email, 'user.name+shop@example.com')
+    assert.equal(dto.identifier, undefined)
     assert.equal(dto.password, ' exact password ')
+    assert.deepEqual(await validate(dto), [])
+  })
+
+  it('normalizes usernames and accepts a username identifier without an email', async () => {
+    const dto = plainToInstance(LoginDto, {
+      identifier: ' Shop.Owner_1 ',
+      password: 'secret',
+    })
+
+    it('accepts a normalized email through the shared identifier field', async () => {
+      const dto = plainToInstance(LoginDto, {
+        identifier: ' User.Name+Shop@Example.COM ',
+        password: 'secret',
+      })
+
+      assert.equal(dto.identifier, 'user.name+shop@example.com')
+      assert.deepEqual(await validate(dto), [])
+    })
+
+    assert.equal(dto.identifier, 'shop.owner_1')
     assert.deepEqual(await validate(dto), [])
   })
 

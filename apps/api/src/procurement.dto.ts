@@ -4,18 +4,17 @@ import {
   IsArray,
   IsEmail,
   IsIn,
-  IsInt,
   IsOptional,
   IsString,
   IsBoolean,
   Matches,
-  Max,
   MaxLength,
-  Min,
   MinLength,
 } from 'class-validator'
+import { Transform } from 'class-transformer'
 
 const MONEY_PATTERN = /^(0|[1-9]\d{0,9})(\.\d{1,2})?$/
+const QUANTITY_PATTERN = /^(0|[1-9]\d{0,11})(\.\d{1,6})?$/
 const PAYMENT_METHODS = ['CASH', 'CARD', 'BANK_TRANSFER', 'OTHER'] as const
 
 export class CreateSupplierDto {
@@ -73,10 +72,15 @@ export class PurchaseLineDto {
   @MaxLength(128)
   productId!: string
 
-  @IsInt()
-  @Min(1)
-  @Max(1_000_000)
-  quantity!: number
+  @Transform(({ value }) => typeof value === 'number' ? String(value) : value)
+  @IsString()
+  @Matches(QUANTITY_PATTERN)
+  quantity!: string | number
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-z][a-z0-9_-]{0,23}$/i)
+  unitCode?: string
 
   @IsString()
   @Matches(MONEY_PATTERN)

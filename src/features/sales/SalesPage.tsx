@@ -28,6 +28,12 @@ interface Sale {
   discount?: string
   surcharge?: string
   customerName?: string | null
+  customerPhone?: string | null
+  deliveryAddress?: string | null
+  tableNumber?: string | null
+  orderNote?: string | null
+  orderType?: 'TAKEAWAY' | 'DINE_IN' | 'DELIVERY'
+  deliveryFee?: string
   adjustmentReason?: string | null
   cashReceived?: string | null
   changeDue?: string | null
@@ -41,6 +47,7 @@ interface Sale {
     productId: string
     productName: string
     productSku: string
+    productType: string
     quantity: number
     unitPrice: string
     lineTotal: string
@@ -211,6 +218,19 @@ export default function SalesPage({
     setError('')
     setNotice('')
     try {
+      const detail = await authedFetch<{ items: NonNullable<Sale['items']> }>(
+        `${basePath}/${encodeURIComponent(sale.id)}`,
+        token,
+        onSessionExpired,
+      )
+      const restockProductIds = [...new Set(
+        detail.items
+          .filter((item) =>
+            item.productType === 'FINISHED_GOOD' &&
+            window.confirm(`${copy.confirmRestockFinishedGood} ${item.productName}`),
+          )
+          .map((item) => item.productId),
+      )]
       const recorded = await authedFetch<{
         id: string
         refundAmount: string
@@ -222,7 +242,7 @@ export default function SalesPage({
         {
           method: 'POST',
           headers: { 'Idempotency-Key': `return-${crypto.randomUUID()}` },
-          body: JSON.stringify({ reason }),
+          body: JSON.stringify({ reason, restockProductIds }),
         },
       )
       setHistory((current) => current.map((item) =>

@@ -9,6 +9,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "./prisma.service";
 import {
+  convertToBaseMicros,
+  formatQuantityMicros,
+  normalizeUnitCode,
+  parseQuantityMicros,
+} from "./inventory-units";
+import {
   ListWasteDto,
   ProduceBatchDto,
   RecordWasteDto,
@@ -32,6 +38,8 @@ export interface RecipeRow {
     ingredientId: string;
     ingredientName: string;
     quantity: string;
+    unitCode: string;
+    baseQuantity: string;
     wastePercent: string;
     unitCost: string;
     lineCost: string;
@@ -54,6 +62,7 @@ export interface WasteRow {
   productName: string;
   actorUserId: string;
   quantity: string;
+  unitCode: string;
   reason: string;
   costImpact: string;
   status: "ACTIVE" | "VOIDED";
@@ -67,6 +76,8 @@ interface RecipeItemRow {
   ingredientId: string;
   ingredientName: string;
   quantity: string;
+  unitCode: string;
+  baseQuantity: string;
   wastePercent: string;
   unitCost: string;
   lineCost: string;
@@ -94,23 +105,22 @@ export class RecipesService {
         branchId,
         RECIPES_MANAGE_PERMISSION,
       );
-      await this.getRecipeProduct(tx, tenantId, input.productId);
+      await this.getRecipeProduct(tx, tenantId, branchId, input.productId);
 
-      const ingredients = new Map<string, { unitCostCents: bigint }>();
-      for (const ingredientId of itemMap.keys()) {
-        const rows = await tx.$queryRaw<Array<{ unitCost: string | null }>>`
-          SELECT COALESCE(
-                   (SELECT pi."unitCost" FROM "PurchaseItem" pi
-                    JOIN "Purchase" pu ON pu.id = pi."purchaseId" AND pu."tenantId" = pi."tenantId"
-                    WHERE pi."tenantId" = p."tenantId" AND pi."productId" = p.id
-                      AND pu.status = 'RECEIVED'
-                    ORDER BY pu."receivedAt" DESC NULLS LAST
-                    LIMIT 1),
-                   p.price
-                 )::text AS "unitCost"
+      const ingredients = new Map<string, { unitCostMicros: bigint }>();
+      let estimatedCostMicros = 0n;
+      for (const [ingredientId, item] of itemMap) {
+        const rows = await tx.$queryRaw<Array<{ unitCost: string; baseUnit: string }>>`
+          SELECT p."unitCost"::text AS "unitCost", p."baseUnit"
           FROM "Product" p
           WHERE p.id = ${ingredientId} AND p."tenantId" = ${tenantId}
-            AND p."isActive" = true AND p.type = 'INGREDIENT'
+            AND p."isActive" = true AND p.type = 'RAW_MATERIAL'
+            AND EXISTS (
+              SELECT 1 FROM "ProductBranch" pb
+              WHERE pb."tenantId" = p."tenantId"
+                AND pb."productId" = p.id
+                AND pb."branchId" = ${branchId}
+            )
           FOR SHARE
         `;
         if (!rows[0]) {
@@ -118,9 +128,32 @@ export class RecipesService {
             "Ingredient not found or not an active ingredient",
           );
         }
+        const unitCode = item.unitCode || rows[0].baseUnit
+        item.unitCode = unitCode
+        const conversionRows = unitCode === rows[0].baseUnit
+          ? []
+          : await tx.$queryRaw<Array<{ factorToBase: string }>>`
+              SELECT "factorToBase"::text AS "factorToBase"
+              FROM "ProductUnitConversion"
+              WHERE "tenantId" = ${tenantId}
+                AND "productId" = ${ingredientId}
+                AND "unitCode" = ${unitCode}
+            `
+        const baseQuantityMicros = convertToBaseMicros(
+          formatQuantityMicros(item.quantityMicro),
+          unitCode,
+          rows[0].baseUnit,
+          conversionRows[0]?.factorToBase,
+        )
         ingredients.set(ingredientId, {
-          unitCostCents: this.parseMoney(rows[0].unitCost ?? "0"),
-        });
+          unitCostMicros: parseQuantityMicros(rows[0].unitCost ?? "0"),
+        })
+        item.baseQuantityMicro = baseQuantityMicros
+        const effective =
+          baseQuantityMicros +
+          (baseQuantityMicros * item.wastePercentMicro) / (100n * MICRO)
+        estimatedCostMicros +=
+          (ingredients.get(ingredientId)!.unitCostMicros * effective) / MICRO
       }
 
       const recipeId = await this.upsertRecipe(
@@ -132,22 +165,22 @@ export class RecipesService {
       await tx.$executeRaw`
         DELETE FROM "RecipeItem" WHERE "recipeId" = ${recipeId} AND "tenantId" = ${tenantId}
       `;
-      let estimatedCents = 0n;
       for (const [ingredientId, item] of itemMap) {
         await tx.$executeRaw`
           INSERT INTO "RecipeItem"
-            (id, "tenantId", "recipeId", "ingredientId", quantity, "wastePercent")
+            (id, "tenantId", "recipeId", "ingredientId", quantity, "wastePercent",
+             "unitCode", "baseQuantity")
           VALUES
             (${randomUUID()}, ${tenantId}, ${recipeId}, ${ingredientId},
              ${this.formatMicros(item.quantityMicro)}::numeric,
-             ${this.formatMicros(item.wastePercentMicro)}::numeric)
+             ${this.formatMicros(item.wastePercentMicro)}::numeric,
+             ${item.unitCode},
+             ${this.formatMicros(item.baseQuantityMicro)}::numeric)
         `;
-        const effective =
-          item.quantityMicro +
-          (item.quantityMicro * item.wastePercentMicro) / 100n;
-        estimatedCents +=
-          (ingredients.get(ingredientId)!.unitCostCents * effective) / MICRO;
       }
+      const estimatedCents = this.costMicrosToCents(
+        estimatedCostMicros / BigInt(input.yieldQuantity),
+      );
       if (estimatedCents < 0n || estimatedCents > MAX_TOTAL_CENTS) {
         throw new BadRequestException("Recipe cost is out of range");
       }
@@ -165,7 +198,7 @@ export class RecipesService {
           estimatedCost: this.formatMoney(estimatedCents),
         },
       );
-      return this.getRecipeInTransaction(tx, tenantId, recipeId);
+      return this.getRecipeInTransaction(tx, tenantId, branchId, recipeId);
     });
   }
 
@@ -183,14 +216,32 @@ export class RecipesService {
         RECIPES_READ_PERMISSION,
       );
       const recipes = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT id FROM "Recipe"
-        WHERE "tenantId" = ${tenantId}
-        ORDER BY id
+        SELECT r.id FROM "Recipe" r
+        WHERE r."tenantId" = ${tenantId}
+          AND EXISTS (
+            SELECT 1 FROM "ProductBranch" product_branch
+            WHERE product_branch."tenantId" = r."tenantId"
+              AND product_branch."productId" = r."productId"
+              AND product_branch."branchId" = ${branchId}
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM "RecipeItem" ri
+            WHERE ri."tenantId" = r."tenantId"
+              AND ri."recipeId" = r.id
+              AND NOT EXISTS (
+                SELECT 1 FROM "ProductBranch" ingredient_branch
+                WHERE ingredient_branch."tenantId" = ri."tenantId"
+                  AND ingredient_branch."productId" = ri."ingredientId"
+                  AND ingredient_branch."branchId" = ${branchId}
+              )
+          )
+        ORDER BY r.id
         LIMIT 200
       `;
       const rows: RecipeRow[] = [];
       for (const recipe of recipes) {
-        rows.push(await this.getRecipeInTransaction(tx, tenantId, recipe.id));
+        rows.push(await this.getRecipeInTransaction(tx, tenantId, branchId, recipe.id));
       }
       return rows;
     });
@@ -225,11 +276,22 @@ export class RecipesService {
         )::text
       `;
       const prior = await tx.$queryRaw<
-        Array<{ id: string; requestHash: string; createdAt: Date }>
+        Array<{
+          id: string
+          requestHash: string
+          createdAt: Date
+          batchQuantity: number
+          productName: string
+        }>
       >`
-        SELECT id, "requestHash", "createdAt" FROM "ProductionBatch"
-        WHERE "tenantId" = ${tenantId} AND "actorUserId" = ${actorUserId}
-          AND "idempotencyKey" = ${idempotencyKey}
+        SELECT pb.id, pb."requestHash", pb."createdAt", pb."batchQuantity",
+               p.name AS "productName"
+        FROM "ProductionBatch" pb
+        JOIN "Recipe" r ON r.id = pb."recipeId" AND r."tenantId" = pb."tenantId"
+        JOIN "Product" p ON p.id = r."productId" AND p."tenantId" = r."tenantId"
+        WHERE pb."tenantId" = ${tenantId} AND pb."branchId" = ${branchId}
+          AND pb."actorUserId" = ${actorUserId}
+          AND pb."idempotencyKey" = ${idempotencyKey}
       `;
       if (prior[0]) {
         if (prior[0].requestHash.trim() !== requestHash) {
@@ -240,8 +302,8 @@ export class RecipesService {
         return {
           id: prior[0].id,
           recipeId: input.recipeId,
-          productName: '',
-          batchQuantity: input.batchQuantity,
+          productName: prior[0].productName,
+          batchQuantity: prior[0].batchQuantity,
           createdAt: prior[0].createdAt,
         };
       }
@@ -253,6 +315,12 @@ export class RecipesService {
         FROM "Recipe" r
         JOIN "Product" p ON p.id = r."productId" AND p."tenantId" = r."tenantId"
         WHERE r.id = ${input.recipeId} AND r."tenantId" = ${tenantId}
+          AND EXISTS (
+            SELECT 1 FROM "ProductBranch" pb
+            WHERE pb."tenantId" = r."tenantId"
+              AND pb."productId" = r."productId"
+              AND pb."branchId" = ${branchId}
+          )
         FOR UPDATE
       `;
       const recipe = recipes[0];
@@ -263,12 +331,13 @@ export class RecipesService {
         Array<{
           ingredientId: string;
           ingredientName: string;
-          quantity: string;
+          baseQuantity: string;
           wastePercent: string;
         }>
       >`
         SELECT ri."ingredientId", p.name AS "ingredientName",
-               ri.quantity::text AS quantity, ri."wastePercent"::text AS "wastePercent"
+               ri."baseQuantity"::text AS "baseQuantity",
+               ri."wastePercent"::text AS "wastePercent"
         FROM "RecipeItem" ri
         JOIN "Product" p ON p.id = ri."ingredientId" AND p."tenantId" = ri."tenantId"
         WHERE ri."recipeId" = ${recipe.id} AND ri."tenantId" = ${tenantId}
@@ -279,19 +348,36 @@ export class RecipesService {
 
       const neededMicro = new Map<string, bigint>();
       for (const item of items) {
-        const quantityMicro = this.parseMicros(item.quantity);
+        const quantityMicro = this.parseMicros(item.baseQuantity);
         const wasteMicro = this.parseMicros(item.wastePercent);
-        const effective = quantityMicro + (quantityMicro * wasteMicro) / 100n;
+        const effective =
+          quantityMicro + (quantityMicro * wasteMicro) / (100n * MICRO);
         neededMicro.set(
           item.ingredientId,
           effective * BigInt(input.batchQuantity),
         );
       }
       for (const [ingredientId, needed] of neededMicro) {
-        if (needed % MICRO !== 0n) {
-          throw new BadRequestException(
-            "Ingredient quantities must resolve to whole units for production",
-          );
+        await tx.$queryRaw`
+          SELECT pg_advisory_xact_lock(
+            hashtext(${tenantId}),
+            hashtext(${branchId + ':' + ingredientId})
+          )::text
+        `;
+        const ingredientRows = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT id FROM "Product"
+          WHERE id = ${ingredientId} AND "tenantId" = ${tenantId}
+            AND "isActive" = TRUE AND type = 'RAW_MATERIAL'
+            AND EXISTS (
+              SELECT 1 FROM "ProductBranch" pb
+              WHERE pb."tenantId" = "Product"."tenantId"
+                AND pb."productId" = "Product".id
+                AND pb."branchId" = ${branchId}
+            )
+          FOR UPDATE
+        `;
+        if (!ingredientRows[0]) {
+          throw new ConflictException('Recipe ingredient is missing or inactive');
         }
         const stock = await tx.$queryRaw<Array<{ balance: string }>>`
           SELECT COALESCE(SUM("quantityDelta"), 0)::text AS balance
@@ -299,8 +385,8 @@ export class RecipesService {
           WHERE "tenantId" = ${tenantId} AND "branchId" = ${branchId}
             AND "productId" = ${ingredientId}
         `;
-        const balanceUnits = BigInt(stock[0]?.balance ?? "0");
-        if (balanceUnits < needed / MICRO) {
+        const balance = parseQuantityMicros(stock[0]?.balance ?? "0");
+        if (balance < needed) {
           const item = items.find(
             (candidate) => candidate.ingredientId === ingredientId,
           );
@@ -325,10 +411,11 @@ export class RecipesService {
         await tx.$executeRaw`
           INSERT INTO "InventoryMovement"
             (id, "tenantId", "branchId", "productId", "actorUserId",
-             "quantityDelta", reason, "createdAt")
+             "quantityDelta", "movementType", reason, "productionBatchId", "createdAt")
           VALUES
             (${randomUUID()}, ${tenantId}, ${branchId}, ${ingredientId}, ${actorUserId},
-             ${-Number(needed / MICRO)}, ${"Production batch " + batchId}, CURRENT_TIMESTAMP)
+             ${formatQuantityMicros(-needed)}::numeric, 'PRODUCTION_OUT',
+             ${"Production batch " + batchId}, ${batchId}, CURRENT_TIMESTAMP)
         `;
       }
       const producedUnits =
@@ -336,10 +423,11 @@ export class RecipesService {
       await tx.$executeRaw`
         INSERT INTO "InventoryMovement"
           (id, "tenantId", "branchId", "productId", "actorUserId",
-           "quantityDelta", reason, "createdAt")
+           "quantityDelta", "movementType", reason, "productionBatchId", "createdAt")
         VALUES
           (${randomUUID()}, ${tenantId}, ${branchId}, ${recipe.productId}, ${actorUserId},
-           ${Number(producedUnits)}, ${"Production batch " + batchId}, CURRENT_TIMESTAMP)
+           ${producedUnits}, 'PRODUCTION_IN', ${"Production batch " + batchId},
+           ${batchId}, CURRENT_TIMESTAMP)
       `;
 
       await this.writeAudit(
@@ -379,6 +467,7 @@ export class RecipesService {
       throw new BadRequestException("Invalid idempotency key");
     }
     const quantityMicro = this.parseMicros(input?.quantity);
+    const unitCode = input?.unitCode ? normalizeUnitCode(input.unitCode) : '';
     if (quantityMicro <= 0n)
       throw new BadRequestException("Waste quantity must be positive");
     const reason = typeof input?.reason === "string" ? input.reason.trim() : "";
@@ -389,6 +478,7 @@ export class RecipesService {
       JSON.stringify({
         productId: input?.productId ?? "",
         quantityMicro: quantityMicro.toString(),
+        unitCode,
         reason,
       }),
     );
@@ -418,46 +508,54 @@ export class RecipesService {
       }
 
       const products = await tx.$queryRaw<
-        Array<{ name: string; unitCost: string }>
+        Array<{ name: string; unitCost: string; baseUnit: string }>
       >`
-        SELECT p.name,
-               COALESCE(
-                 (SELECT pi."unitCost" FROM "PurchaseItem" pi
-                  JOIN "Purchase" pu ON pu.id = pi."purchaseId" AND pu."tenantId" = pi."tenantId"
-                  WHERE pi."tenantId" = p."tenantId" AND pi."productId" = p.id
-                    AND pu.status = 'RECEIVED'
-                  ORDER BY pu."receivedAt" DESC NULLS LAST
-                  LIMIT 1),
-                 p.price
-               )::text AS "unitCost"
+        SELECT p.name, p."unitCost"::text AS "unitCost", p."baseUnit"
         FROM "Product" p
         WHERE p.id = ${input.productId} AND p."tenantId" = ${tenantId}
           AND p."isActive" = true
+          AND EXISTS (
+            SELECT 1 FROM "ProductBranch" pb
+            WHERE pb."tenantId" = p."tenantId"
+              AND pb."productId" = p.id
+              AND pb."branchId" = ${branchId}
+          )
         FOR UPDATE
       `;
       if (!products[0]) throw new NotFoundException("Product not found");
 
+      const normalizedUnit = unitCode || products[0].baseUnit;
+      const conversionRows = normalizedUnit === products[0].baseUnit
+        ? []
+        : await tx.$queryRaw<Array<{ factorToBase: string }>>`
+            SELECT "factorToBase"::text AS "factorToBase"
+            FROM "ProductUnitConversion"
+            WHERE "tenantId" = ${tenantId}
+              AND "productId" = ${input.productId}
+              AND "unitCode" = ${normalizedUnit}
+          `
+      const baseQuantity = convertToBaseMicros(
+        formatQuantityMicros(quantityMicro),
+        normalizedUnit,
+        products[0].baseUnit,
+        conversionRows[0]?.factorToBase,
+      )
       const stock = await tx.$queryRaw<Array<{ balance: string }>>`
         SELECT COALESCE(SUM("quantityDelta"), 0)::text AS balance
         FROM "InventoryMovement"
         WHERE "tenantId" = ${tenantId} AND "branchId" = ${branchId}
           AND "productId" = ${input.productId}
       `;
-      const balanceUnits = BigInt(stock[0]?.balance ?? "0");
-      if (quantityMicro % MICRO !== 0n) {
-        throw new BadRequestException(
-          "Waste quantity must resolve to whole units",
-        );
-      }
-      const units = quantityMicro / MICRO;
-      if (balanceUnits < units) {
+      const balance = parseQuantityMicros(stock[0]?.balance ?? "0");
+      if (balance < baseQuantity) {
         throw new ConflictException(
           "Waste quantity exceeds the available stock",
         );
       }
 
-      const costImpactCents =
-        (this.parseMoney(products[0].unitCost) * quantityMicro) / MICRO;
+      const costImpactCents = this.costMicrosToCents(
+        (parseQuantityMicros(products[0].unitCost) * baseQuantity) / MICRO,
+      );
       if (costImpactCents < 0n || costImpactCents > MAX_TOTAL_CENTS) {
         throw new BadRequestException("Waste cost is out of range");
       }
@@ -471,6 +569,7 @@ export class RecipesService {
           productId: string;
           actorUserId: string;
           quantity: string;
+          unitCode: string;
           reason: string;
           costImpact: string;
           status: string;
@@ -482,24 +581,27 @@ export class RecipesService {
         INSERT INTO "WasteRecord"
           (id, "tenantId", "branchId", "productId", "actorUserId",
            "idempotencyKey", "requestHash", quantity, reason, "costImpact",
-           status, "createdAt")
+           status, "unitCode", "baseQuantity", "createdAt")
         VALUES
           (${wasteId}, ${tenantId}, ${branchId}, ${input.productId}, ${actorUserId},
            ${idempotencyKey}, ${requestHash},
            ${this.formatMicros(quantityMicro)}::numeric, ${reason},
-           ${this.formatMoney(costImpactCents)}::numeric, 'ACTIVE', CURRENT_TIMESTAMP)
+           ${this.formatMoney(costImpactCents)}::numeric, 'ACTIVE',
+           ${normalizedUnit}, ${formatQuantityMicros(baseQuantity)}::numeric,
+           CURRENT_TIMESTAMP)
         RETURNING id, "tenantId", "branchId", "productId", "actorUserId",
-                  quantity::text AS quantity, reason,
+                  quantity::text AS quantity, "unitCode", reason,
                   "costImpact"::text AS "costImpact",
                   status::text AS status, "voidedByUserId", "voidedAt", "createdAt"
       `;
       await tx.$executeRaw`
         INSERT INTO "InventoryMovement"
           (id, "tenantId", "branchId", "productId", "actorUserId",
-           "quantityDelta", reason, "createdAt")
+           "quantityDelta", "movementType", reason, "wasteRecordId", "createdAt")
         VALUES
           (${randomUUID()}, ${tenantId}, ${branchId}, ${input.productId}, ${actorUserId},
-           ${-Number(units)}, ${"Waste: " + reason}, CURRENT_TIMESTAMP)
+           ${formatQuantityMicros(-baseQuantity)}::numeric, 'WASTE',
+           ${"Waste: " + reason}, ${wasteId}, CURRENT_TIMESTAMP)
       `;
       await this.writeAudit(
         tx,
@@ -511,6 +613,7 @@ export class RecipesService {
           wasteId,
           productId: input.productId,
           quantity: this.formatMicros(quantityMicro),
+          baseQuantity: formatQuantityMicros(baseQuantity),
           costImpact: this.formatMoney(costImpactCents),
         },
       );
@@ -572,7 +675,7 @@ export class RecipesService {
       );
       return tx.$queryRaw<WasteRow[]>`
         SELECT w.id, w."tenantId", w."branchId", w."productId", p.name AS "productName",
-               w."actorUserId", w.quantity::text AS quantity, w.reason,
+               w."actorUserId", w.quantity::text AS quantity, w."unitCode", w.reason,
                w."costImpact"::text AS "costImpact",
                w.status::text AS status, w."voidedByUserId", w."voidedAt", w."createdAt"
         FROM "WasteRecord" w
@@ -610,6 +713,12 @@ export class RecipesService {
       if (rows[0].status !== "ACTIVE") {
         throw new ConflictException("Waste record is already voided");
       }
+      const originalMovements = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "InventoryMovement"
+        WHERE "tenantId" = ${tenantId} AND "branchId" = ${branchId}
+          AND "wasteRecordId" = ${wasteId}
+        FOR SHARE
+      `;
       const updated = await tx.$queryRaw<
         Array<{
           id: string;
@@ -619,6 +728,8 @@ export class RecipesService {
           productName: string;
           actorUserId: string;
           quantity: string;
+          unitCode: string;
+          baseQuantity: string;
           reason: string;
           costImpact: string;
           status: string;
@@ -637,18 +748,20 @@ export class RecipesService {
           AND w.status = 'ACTIVE'
         RETURNING w.id, w."tenantId", w."branchId", w."productId",
                   p.name AS "productName", w."actorUserId",
-                  w.quantity::text AS quantity, w.reason,
+                  w.quantity::text AS quantity, w."unitCode",
+                  w."baseQuantity"::text AS "baseQuantity", w.reason,
                   w."costImpact"::text AS "costImpact",
                   w.status::text AS status, w."voidedByUserId", w."voidedAt", w."createdAt"
       `;
-      const units = this.parseMicros(updated[0].quantity) / MICRO;
+      const quantity = parseQuantityMicros(updated[0].baseQuantity)
       await tx.$executeRaw`
         INSERT INTO "InventoryMovement"
           (id, "tenantId", "branchId", "productId", "actorUserId",
-           "quantityDelta", reason, "createdAt")
+           "quantityDelta", "movementType", reason, "reversalOfMovementId", "createdAt")
         VALUES
           (${randomUUID()}, ${tenantId}, ${branchId}, ${updated[0].productId}, ${actorUserId},
-           ${Number(units)}, ${"Waste voided"}, CURRENT_TIMESTAMP)
+           ${formatQuantityMicros(quantity)}::numeric, 'ADJUSTMENT',
+           ${"Waste voided"}, ${originalMovements[0]?.id ?? null}, CURRENT_TIMESTAMP)
       `;
       await this.writeAudit(
         tx,
@@ -665,6 +778,7 @@ export class RecipesService {
   private async getRecipeInTransaction(
     tx: Prisma.TransactionClient,
     tenantId: string,
+    branchId: string,
     recipeId: string,
   ): Promise<RecipeRow> {
     const recipes = await tx.$queryRaw<
@@ -681,36 +795,42 @@ export class RecipesService {
       FROM "Recipe" r
       JOIN "Product" p ON p.id = r."productId" AND p."tenantId" = r."tenantId"
       WHERE r.id = ${recipeId} AND r."tenantId" = ${tenantId}
+        AND EXISTS (
+          SELECT 1 FROM "ProductBranch" pb
+          WHERE pb."tenantId" = r."tenantId"
+            AND pb."productId" = r."productId"
+            AND pb."branchId" = ${branchId}
+        )
     `;
     const recipe = recipes[0];
     if (!recipe) throw new NotFoundException("Recipe not found");
     const items = await tx.$queryRaw<RecipeItemRow[]>`
       SELECT ri.id, ri."ingredientId", p.name AS "ingredientName",
-             ri.quantity::text AS quantity, ri."wastePercent"::text AS "wastePercent",
-             COALESCE(
-               (SELECT pi."unitCost" FROM "PurchaseItem" pi
-                JOIN "Purchase" pu ON pu.id = pi."purchaseId" AND pu."tenantId" = pi."tenantId"
-                WHERE pi."tenantId" = p."tenantId" AND pi."productId" = p.id
-                  AND pu.status = 'RECEIVED'
-                ORDER BY pu."receivedAt" DESC NULLS LAST
-                LIMIT 1),
-               p.price
-             )::text AS "unitCost",
+             ri.quantity::text AS quantity, ri."unitCode",
+             ri."baseQuantity"::text AS "baseQuantity",
+             ri."wastePercent"::text AS "wastePercent",
+             p."unitCost"::text AS "unitCost",
              '0.00' AS "lineCost"
       FROM "RecipeItem" ri
       JOIN "Product" p ON p.id = ri."ingredientId" AND p."tenantId" = ri."tenantId"
       WHERE ri."recipeId" = ${recipeId} AND ri."tenantId" = ${tenantId}
       ORDER BY p.name
     `;
-    let estimatedCents = 0n;
+    let estimatedCostMicros = 0n;
     for (const item of items) {
-      const quantityMicro = this.parseMicros(item.quantity);
+      const quantityMicro = this.parseMicros(item.baseQuantity);
       const wasteMicro = this.parseMicros(item.wastePercent);
-      const effective = quantityMicro + (quantityMicro * wasteMicro) / 100n;
-      const lineCents = (this.parseMoney(item.unitCost) * effective) / MICRO;
+      const effective =
+        quantityMicro + (quantityMicro * wasteMicro) / (100n * MICRO);
+      const lineCostMicros =
+        ((parseQuantityMicros(item.unitCost) * effective) / MICRO) /
+        BigInt(recipe.yieldQuantity);
+      const lineCents = this.costMicrosToCents(lineCostMicros);
+      item.unitCost = formatQuantityMicros(parseQuantityMicros(item.unitCost));
       item.lineCost = this.formatMoney(lineCents);
-      estimatedCents += lineCents;
+      estimatedCostMicros += lineCostMicros;
     }
+    const estimatedCents = this.costMicrosToCents(estimatedCostMicros);
     return {
       ...recipe,
       tenantId,
@@ -726,7 +846,7 @@ export class RecipesService {
   ): Promise<WasteRow> {
     const rows = await tx.$queryRaw<WasteRow[]>`
       SELECT w.id, w."tenantId", w."branchId", w."productId", p.name AS "productName",
-             w."actorUserId", w.quantity::text AS quantity, w.reason,
+             w."actorUserId", w.quantity::text AS quantity, w."unitCode", w.reason,
              w."costImpact"::text AS "costImpact",
              w.status::text AS status, w."voidedByUserId", w."voidedAt", w."createdAt"
       FROM "WasteRecord" w
@@ -740,17 +860,24 @@ export class RecipesService {
   private async getRecipeProduct(
     tx: Prisma.TransactionClient,
     tenantId: string,
+    branchId: string,
     productId: string,
   ): Promise<void> {
     const rows = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM "Product"
       WHERE id = ${productId} AND "tenantId" = ${tenantId}
-        AND "isActive" = true AND type = 'RETAIL'
+        AND "isActive" = true AND type = 'RECIPE_PRODUCT'
+        AND EXISTS (
+          SELECT 1 FROM "ProductBranch" pb
+          WHERE pb."tenantId" = "Product"."tenantId"
+            AND pb."productId" = "Product".id
+            AND pb."branchId" = ${branchId}
+        )
       FOR SHARE
     `;
     if (!rows[0]) {
       throw new NotFoundException(
-        "Finished product not found or not a retail product",
+        "Recipe product not found or inactive",
       );
     }
   }
@@ -807,7 +934,12 @@ export class RecipesService {
 
   private validateRecipeInput(
     input: SaveRecipeDto,
-  ): Map<string, { quantityMicro: bigint; wastePercentMicro: bigint }> {
+  ): Map<string, {
+    quantityMicro: bigint
+    wastePercentMicro: bigint
+    unitCode: string
+    baseQuantityMicro: bigint
+  }> {
     if (
       !input ||
       typeof input.productId !== "string" ||
@@ -821,10 +953,12 @@ export class RecipesService {
     ) {
       throw new BadRequestException("Invalid recipe");
     }
-    const map = new Map<
-      string,
-      { quantityMicro: bigint; wastePercentMicro: bigint }
-    >();
+    const map = new Map<string, {
+      quantityMicro: bigint
+      wastePercentMicro: bigint
+      unitCode: string
+      baseQuantityMicro: bigint
+    }>();
     for (const item of input.items) {
       if (
         !item ||
@@ -843,7 +977,12 @@ export class RecipesService {
       if (wastePercentMicro < 0n || wastePercentMicro > 100n * MICRO) {
         throw new BadRequestException("Invalid waste percent");
       }
-      map.set(item.ingredientId, { quantityMicro, wastePercentMicro });
+      map.set(item.ingredientId, {
+        quantityMicro,
+        wastePercentMicro,
+        unitCode: item.unitCode ? normalizeUnitCode(item.unitCode) : '',
+        baseQuantityMicro: 0n,
+      });
     }
     return map;
   }
@@ -868,30 +1007,20 @@ export class RecipesService {
   private parseMicros(value: unknown): bigint {
     if (
       typeof value !== "string" ||
-      !/^(0|[1-9]\d{0,5})(\.\d{1,3})?$/.test(value)
+      !/^(0|[1-9]\d{0,11})(\.\d{1,6})?$/.test(value)
     ) {
       throw new BadRequestException("Invalid quantity");
     }
     const [whole, fraction = ""] = value.split(".");
-    return BigInt(whole) * MICRO + BigInt(fraction.padEnd(3, "0"));
+    return BigInt(whole) * MICRO + BigInt(fraction.padEnd(6, "0"));
   }
 
   private formatMicros(micros: bigint): string {
-    return `${micros / MICRO}.${(micros % MICRO).toString().padStart(3, "0")}`;
+    return formatQuantityMicros(micros);
   }
 
-  private parseMoney(value: string): bigint {
-    if (
-      typeof value !== "string" ||
-      !/^-?(0|[1-9]\d{0,9})(\.\d{1,2})?$/.test(value)
-    ) {
-      throw new BadRequestException("Invalid monetary amount");
-    }
-    const negative = value.startsWith("-");
-    const unsigned = negative ? value.slice(1) : value;
-    const [whole, fraction = ""] = unsigned.split(".");
-    const cents = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"));
-    return negative ? -cents : cents;
+  private costMicrosToCents(costMicros: bigint): bigint {
+    return (costMicros + 5_000n) / 10_000n;
   }
 
   private formatMoney(cents: bigint): string {

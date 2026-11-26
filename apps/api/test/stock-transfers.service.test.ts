@@ -122,9 +122,9 @@ describe('StockTransfersService', () => {
           ]
         }
         if (call.text.includes('FROM "Product"')) {
-          return [{ id: 'prod-1', name: 'Widget' }]
+          return [{ id: 'prod-1', name: 'Widget', baseUnit: 'piece' }]
         }
-        if (call.text.includes('FROM "InventoryMovement"')) return [{ balance: 2 }]
+        if (call.text.includes('FROM "InventoryMovement"')) return [{ balance: '2' }]
         return []
       },
     })

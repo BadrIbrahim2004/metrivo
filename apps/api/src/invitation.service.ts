@@ -43,6 +43,7 @@ interface InvitationRecord {
   tenantId: string
   roleId: string
   branchId: string | null
+  isInitialOwner: boolean
   rolePermissionsHash: string
 }
 
@@ -240,7 +241,7 @@ export class InvitationService {
           AND "revokedAt" IS NULL
           AND "expiresAt" > CURRENT_TIMESTAMP
         RETURNING id, email, "emailNormalized", "tenantId", "roleId", "branchId",
-                  "rolePermissionsHash"
+                  "isInitialOwner", "rolePermissionsHash"
       `
       const invitation = rows[0]
       if (!invitation) {
@@ -256,9 +257,11 @@ export class InvitationService {
         invitation.roleId,
         invitation.tenantId,
       )
+      const isInitialOwner =
+        invitation.isInitialOwner && rolePolicy?.name === 'Owner'
       if (
         !rolePolicy ||
-        !this.isRoleInviteAssignable(rolePolicy) ||
+        (!isInitialOwner && !this.isRoleInviteAssignable(rolePolicy)) ||
         rolePolicy.permissionsHash !== invitation.rolePermissionsHash
       ) {
         throw new BadRequestException(INVALID_INVITATION_MESSAGE)
@@ -267,11 +270,13 @@ export class InvitationService {
       const userId = randomUUID()
       const users = await tx.$queryRaw<Array<{ id: string }>>`
         INSERT INTO "User"
-          (id, email, "emailNormalized", "passwordHash", status, "createdAt", "updatedAt")
+          (id, email, "emailNormalized", username, "passwordHash", status,
+           "createdAt", "updatedAt")
         VALUES (
           ${userId},
           ${invitation.email},
           ${invitation.emailNormalized},
+          ${`user-${userId.toLowerCase()}`},
           ${passwordHash},
           'ACTIVE',
           CURRENT_TIMESTAMP,
@@ -287,12 +292,14 @@ export class InvitationService {
       const membershipId = randomUUID()
       await tx.$executeRaw`
         INSERT INTO "TenantMembership"
-          (id, "userId", "tenantId", status, "createdAt", "updatedAt")
+          (id, "userId", "tenantId", status, "branchAccessMode",
+           "createdAt", "updatedAt")
         VALUES (
           ${membershipId},
           ${userId},
           ${invitation.tenantId},
           'ACTIVE',
+          ${isInitialOwner ? 'ALL_BRANCHES' : 'SELECTED_BRANCHES'}::"BranchAccessMode",
           CURRENT_TIMESTAMP,
           CURRENT_TIMESTAMP
         )

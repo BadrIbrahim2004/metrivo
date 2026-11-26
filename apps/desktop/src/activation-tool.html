@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8">
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self'; script-src 'self';"
+    >
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>إصدار كود تفعيل - Metrivo</title>
+    <link rel="stylesheet" href="setup.css">
+  </head>
+  <body>
+    <main class="setup-card activation-tool">
+      <div class="brand-mark" aria-hidden="true">M</div>
+      <p class="eyebrow">METRIVO ACTIVATION</p>
+      <h1>إصدار كود تفعيل لجهاز</h1>
+      <p class="intro">الصق معرّف الجهاز من شاشة إعداد Local. الكود الناتج يعمل على الجهاز ده فقط.</p>
+      <form id="activation-form">
+        <label for="device-id">معرّف الجهاز</label>
+        <textarea id="device-id" rows="2" autocomplete="off" spellcheck="false"
+          placeholder="الصق معرّف الجهاز هنا" required></textarea>
+        <p id="form-error" class="form-error" role="alert" hidden></p>
+        <button id="issue-button" type="submit">إصدار كود التفعيل</button>
+        <section id="code-section" class="activation-code-section" hidden>
+          <label for="activation-code">كود التفعيل</label>
+          <textarea id="activation-code" rows="4" readonly
+            autocomplete="off" spellcheck="false"></textarea>
+          <button id="copy-button" type="button">نسخ الكود</button>
+          <p id="copy-status" class="security-note" role="status" hidden></p>
+        </section>
+      </form>
+      <p class="security-note">المفتاح الخاص لا يغادر هذا الجهاز. احتفظ بنسخة احتياطية آمنة منه ولا ترسله لأحد.</p>
+    </main>
+    <script src="activation-tool.js"></script>
+  </body>
+</html>

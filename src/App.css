@@ -1477,6 +1477,18 @@ tbody tr:hover {
   color: #3c4842;
 }
 
+.module-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.module-product-action {
+  min-height: 39px;
+  padding: 8px 12px;
+  font-size: 12px;
+}
+
 .module-back,
 .module-logout {
   padding: 9px 16px;
@@ -1500,6 +1512,31 @@ tbody tr:hover {
   background: #fff4f4;
   border-color: #ffc9c9;
   color: #b42318;
+}
+
+@media (max-width: 640px) {
+  .module-bar {
+    height: auto;
+    min-height: 58px;
+    gap: 6px;
+    padding-inline: 8px;
+  }
+
+  .module-bar-actions {
+    gap: 5px;
+  }
+
+  .module-back,
+  .module-logout,
+  .module-product-action {
+    padding: 7px 8px;
+    font-size: 10px;
+    white-space: nowrap;
+  }
+
+  .module-bar strong {
+    font-size: 12px;
+  }
 }
 
 .module-main {

@@ -1135,6 +1135,146 @@
   background: #fff;
 }
 
+.pos-order-details {
+  display: grid;
+  gap: 9px;
+  margin-bottom: 14px;
+}
+
+.pos-order-chooser {
+  flex: 1;
+  display: grid;
+  align-content: center;
+  gap: 28px;
+  width: min(100% - 48px, 980px);
+  margin: 0 auto;
+  padding: 32px 0;
+}
+
+.pos-order-chooser-heading {
+  text-align: center;
+}
+
+.pos-order-chooser-heading h1 {
+  margin: 0;
+  color: var(--primary-dark);
+  font-size: 30px;
+}
+
+.pos-order-chooser-heading p {
+  margin: 8px 0 0;
+  color: var(--muted);
+}
+
+.pos-order-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.pos-order-card {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 12px;
+  min-height: 220px;
+  padding: 28px 20px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px #1720330b;
+  color: var(--text);
+  text-align: center;
+  font: inherit;
+  transition: border-color .15s, transform .15s, box-shadow .15s;
+}
+
+.pos-order-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--primary);
+  box-shadow: 0 14px 30px #17203316;
+}
+
+.pos-order-card-icon {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 16px;
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+}
+
+.pos-order-card strong {
+  font-size: 19px;
+}
+
+.pos-order-card small {
+  max-width: 260px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.pos-order-types {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  padding: 10px 24px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.pos-order-type {
+  min-width: 0;
+  padding: 8px 3px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #faf9f5;
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pos-order-type-active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+}
+
+.pos-customer-matches {
+  display: grid;
+  max-height: 150px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.pos-customer-matches button {
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  text-align: start;
+  color: var(--text);
+  font: inherit;
+}
+
+.pos-customer-matches button:last-child {
+  border-bottom: 0;
+}
+
+.pos-customer-matches button:hover {
+  background: var(--primary-soft);
+}
+
+.pos-customer-matches small {
+  color: var(--muted);
+}
+
 /* ---- Pay summary chip inside cart footer ---- */
 .pos-pay-summary {
   display: grid;

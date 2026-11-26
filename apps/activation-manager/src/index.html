@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head>
+    <meta charset="UTF-8">
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self'; script-src 'self';"
+    >
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>أداة تفعيل Metrivo</title>
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <main class="card">
+      <div class="brand-mark" aria-hidden="true">M</div>
+      <p class="eyebrow">METRIVO ACTIVATION</p>
+      <h1>إصدار كود تفعيل</h1>
+      <p class="intro">الصق معرّف الجهاز المطلوب، وهيطلع له كود خاص بيه.</p>
+      <form id="activation-form">
+        <label for="device-id">معرّف الجهاز</label>
+        <textarea id="device-id" rows="2" autocomplete="off" spellcheck="false"
+          placeholder="الصق معرّف الجهاز هنا" required autofocus></textarea>
+        <p id="form-error" class="error" role="alert" hidden></p>
+        <button id="issue-button" type="submit">إصدار الكود</button>
+        <section id="code-section" hidden>
+          <label for="activation-code">كود التفعيل</label>
+          <textarea id="activation-code" rows="4" readonly
+            autocomplete="off" spellcheck="false"></textarea>
+          <button id="copy-button" type="button">نسخ الكود</button>
+          <p id="copy-status" class="status" role="status" hidden></p>
+        </section>
+      </form>
+      <p class="note">أداة إصدار الأكواد لا تتصل بالإنترنت. المفتاح الخاص يظل على هذا الجهاز.</p>
+    </main>
+    <script src="renderer.js"></script>
+  </body>
+</html>

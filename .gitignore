@@ -36,6 +36,12 @@ id_ed25519
 apps/api/dist
 apps/api/node_modules
 apps/api/.test-build
+apps/desktop/node_modules
+apps/desktop/.runtime
+apps/desktop/.activation-manager-build
+apps/desktop/release
+apps/desktop/release-activation-manager
+!apps/desktop/src/activation-public.pem
 
 # Editor directories and files
 .vscode/*

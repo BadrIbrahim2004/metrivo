@@ -45,6 +45,18 @@ describe('SubscriptionsService', () => {
       queryResponder(call) {
         const allowed = platformAllowed(call)
         if (allowed) return allowed
+        if (call.text.includes('FROM "PlatformModule"')) {
+          return [{
+            key: 'cashier',
+            name: 'Cashier',
+            description: '',
+            monthlyPrice: '0.00',
+            annualPrice: '0.00',
+            lifetimePrice: '0.00',
+            isActive: true,
+            isAvailable: true,
+          }]
+        }
         if (call.text.includes('FROM "SubscriptionPlan"') && call.text.includes('WHERE name')) {
           return [{ id: 'plan-1' }]
         }
@@ -70,6 +82,27 @@ describe('SubscriptionsService', () => {
         service.assertTenantOperational(tx as never, 'tenant-1'),
         ForbiddenException,
       )
+    })
+  })
+
+  it('keeps active lifetime subscriptions operational without an end date', async () => {
+    const mock = createPrismaMock({
+      queryResponder(call) {
+        if (call.text.includes('FROM "TenantSubscription" ts')) {
+          return [{
+            status: 'ACTIVE',
+            trialEndsAt: null,
+            currentPeriodEnd: null,
+            period: 'LIFETIME',
+          }]
+        }
+        return []
+      },
+    })
+    const service = new SubscriptionsService(mock.prisma)
+
+    await mock.prisma.$transaction(async (tx) => {
+      await service.assertTenantOperational(tx as never, 'tenant-1')
     })
   })
 

@@ -25,6 +25,7 @@ interface LoginPageProps {
   language: Language
   onLanguageChange: () => void
   onLogin: (session: LoginSuccess) => void
+  desktopMode?: boolean
 }
 
 async function post<T>(path: string, body: unknown): Promise<T> {
@@ -59,9 +60,10 @@ export default function LoginPage({
   language,
   onLanguageChange,
   onLogin,
+  desktopMode = false,
 }: LoginPageProps) {
   const copy = t.loginPage
-  const [email, setEmail] = useState('')
+  const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -83,7 +85,7 @@ export default function LoginPage({
 
     try {
       const credential = new PasswordCredentialConstructor({
-        id: email.trim(),
+        id: identifier.trim(),
         password,
         name: 'Metrivo',
       })
@@ -102,7 +104,7 @@ export default function LoginPage({
     try {
       const result = await post<{ accessToken: string; user?: { name?: string | null; email: string } }>(
         '/api/auth/login',
-        { email, password },
+        { identifier, password },
       )
       let workspaces: WorkspaceBranchApi[] = []
       try {
@@ -116,8 +118,8 @@ export default function LoginPage({
       }
       onLogin({
         accessToken: result.accessToken,
-        userName: result.user?.name ?? email,
-        userEmail: result.user?.email ?? email,
+        userName: result.user?.name ?? identifier,
+        userEmail: result.user?.email ?? identifier,
         workspaces,
       })
     } catch (error) {
@@ -132,7 +134,11 @@ export default function LoginPage({
 
   return (
     <div
-      className={language === 'en' ? 'login-screen english' : 'login-screen'}
+      className={[
+        'login-screen',
+        language === 'en' ? 'english' : '',
+        desktopMode ? 'login-screen-desktop' : '',
+      ].filter(Boolean).join(' ')}
       dir={language === 'ar' ? 'rtl' : 'ltr'}
       lang={language}
     >
@@ -165,44 +171,79 @@ export default function LoginPage({
           onSubmit={(event) => void handleSubmit(event)}
         >
           <label>
-            <span>{t.productManagement.email}</span>
+            <span>{copy.loginIdentifier}</span>
             <input
-              type="email"
+              type="text"
               name="username"
               required
               autoComplete="username"
               autoCapitalize="none"
               spellCheck={false}
               dir="ltr"
-              placeholder="name@example.com"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              placeholder={copy.loginIdentifierPlaceholder}
+              value={identifier}
+              onChange={(event) => setIdentifier(event.target.value)}
             />
           </label>
 
-          <label>
+          <label className={desktopMode ? 'login-password-label' : undefined}>
             <span>{t.productManagement.password}</span>
-            <span className="login-password">
-              <input
-                name="password"
-                type={showPassword ? 'text' : 'password'}
-                required
-                autoComplete="current-password"
-                dir="ltr"
-                placeholder="••••••••"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-              <button
-                type="button"
-                className="login-reveal"
-                onClick={() => setShowPassword((value) => !value)}
-                aria-label={showPassword ? copy.hidePassword : copy.showPassword}
-                aria-pressed={showPassword}
-              >
-                {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-              </button>
-            </span>
+            <div className={desktopMode ? 'login-password-entry' : undefined}>
+              <span className="login-password">
+                <input
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  dir="ltr"
+                  placeholder="••••••••"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="login-reveal"
+                  onClick={() => setShowPassword((value) => !value)}
+                  aria-label={showPassword ? copy.hidePassword : copy.showPassword}
+                  aria-pressed={showPassword}
+                >
+                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
+              </span>
+              {desktopMode && (
+                <div className="login-keypad" aria-label={language === 'ar' ? 'لوحة أرقام كلمة المرور' : 'Password number pad'}>
+                  {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+                    <button
+                      key={digit}
+                      type="button"
+                      onClick={() => setPassword((value) => `${value}${digit}`)}
+                      aria-label={digit}
+                    >
+                      {digit}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="login-keypad-action"
+                    onClick={() => setPassword('')}
+                    aria-label={language === 'ar' ? 'مسح كلمة المرور' : 'Clear password'}
+                  >
+                    C
+                  </button>
+                  <button type="button" onClick={() => setPassword((value) => `${value}0`)} aria-label="0">
+                    0
+                  </button>
+                  <button
+                    type="button"
+                    className="login-keypad-action"
+                    onClick={() => setPassword((value) => value.slice(0, -1))}
+                    aria-label={language === 'ar' ? 'حذف آخر رقم' : 'Delete last digit'}
+                  >
+                    ⌫
+                  </button>
+                </div>
+              )}
+            </div>
           </label>
 
           {error && (
@@ -212,7 +253,7 @@ export default function LoginPage({
           <button type="submit" className="login-submit" disabled={busy}>
             {busy ? t.productManagement.loading : copy.signIn}
           </button>
-          <button
+          {!desktopMode && <button
             type="button"
             className="login-save"
             disabled={busy}
@@ -220,19 +261,19 @@ export default function LoginPage({
           >
             <Save size={17} aria-hidden="true" />
             {copy.saveCredentials}
-          </button>
+          </button>}
         </form>
 
-        {credentialMessage && (
+        {!desktopMode && credentialMessage && (
           <p className="login-saved" role="status">{credentialMessage}</p>
         )}
-        <p className="login-hint">{copy.passwordManagerHint}</p>
-        <p className="login-hint">{copy.roleHint}</p>
+        {!desktopMode && <p className="login-hint">{copy.passwordManagerHint}</p>}
+        {!desktopMode && <p className="login-hint">{copy.roleHint}</p>}
 
-        <footer className="login-footer">
+        {!desktopMode && <footer className="login-footer">
           <span className="login-owner-name">{copy.ownerName}</span>
           <span className="login-owner-role">{copy.ownerRole}</span>
-        </footer>
+        </footer>}
       </main>
     </div>
   )
