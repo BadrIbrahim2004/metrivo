@@ -7,6 +7,1315 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model User {
+  id                                                 String                     @id @default(cuid())
+  email                                              String                     @unique
+  name                                               String?
+  passwordHash                                       String?
+  status                                             UserStatus                 @default(ACTIVE)
+  createdAt                                          DateTime                   @default(now()) @db.Timestamptz(6)
+  updatedAt                                          DateTime                   @default(now()) @updatedAt @db.Timestamptz(6)
+  emailNormalized                                    String                     @unique
+  username                                           String                     @unique
+  BranchNotification                                 BranchNotification[]
+  CashAuditLog                                       CashAuditLog[]
+  CashMovement                                       CashMovement[]
+  CashShift_CashShift_closedByUserIdToUser           CashShift[]                @relation("CashShift_closedByUserIdToUser")
+  CashShift_CashShift_openedByUserIdToUser           CashShift[]                @relation("CashShift_openedByUserIdToUser")
+  CashVaultMovement                                  CashVaultMovement[]
+  createdCustomers                                   Customer[]
+  ElectronicWalletMovement                           ElectronicWalletMovement[]
+  Expense_Expense_actorUserIdToUser                  Expense[]                  @relation("Expense_actorUserIdToUser")
+  Expense_Expense_voidedByUserIdToUser               Expense[]                  @relation("Expense_voidedByUserIdToUser")
+  ExpenseAuditLog                                    ExpenseAuditLog[]
+  approvedInventoryCounts                            InventoryCount[]           @relation("InventoryCountApprover")
+  createdInventoryCounts                             InventoryCount[]           @relation("InventoryCountCreator")
+  inventoryMovements                                 InventoryMovement[]
+  platformOwnerRegistry                              PlatformOwnerRegistry?
+  createdProducts                                    Product[]
+  ProductionBatch                                    ProductionBatch[]
+  Purchase_Purchase_createdByUserIdToUser            Purchase[]                 @relation("Purchase_createdByUserIdToUser")
+  Purchase_Purchase_receivedByUserIdToUser           Purchase[]                 @relation("Purchase_receivedByUserIdToUser")
+  PurchaseAuditLog                                   PurchaseAuditLog[]
+  Recipe                                             Recipe[]
+  RecipeAuditLog                                     RecipeAuditLog[]
+  sales                                              Sale[]
+  voidedSales                                        Sale[]                     @relation("SaleVoider")
+  saleReturns                                        SaleReturn[]
+  SaleReturnSettlement                               SaleReturnSettlement[]
+  StockTransfer_StockTransfer_actorUserIdToUser      StockTransfer[]            @relation("StockTransfer_actorUserIdToUser")
+  StockTransfer_StockTransfer_resolvedByUserIdToUser StockTransfer[]            @relation("StockTransfer_resolvedByUserIdToUser")
+  StockTransferOrder                                 StockTransferOrder[]
+  SubscriptionAuditLog                               SubscriptionAuditLog[]
+  SupplierPayment                                    SupplierPayment[]
+  tenantAuditEvents                                  TenantAuditLog[]
+  sentInvitations                                    TenantInvitation[]         @relation("InvitationIssuer")
+  memberships                                        TenantMembership[]
+  platformRoles                                      UserPlatformRole[]
+  WasteRecord_WasteRecord_actorUserIdToUser          WasteRecord[]              @relation("WasteRecord_actorUserIdToUser")
+  WasteRecord_WasteRecord_voidedByUserIdToUser       WasteRecord[]              @relation("WasteRecord_voidedByUserIdToUser")
+}
+
+model Tenant {
+  id                       String                     @id @default(cuid())
+  name                     String
+  createdAt                DateTime                   @default(now()) @db.Timestamptz(6)
+  updatedAt                DateTime                   @default(now()) @updatedAt @db.Timestamptz(6)
+  receiptDisplayName       String?
+  receiptLogoDataUrl       String?
+  receiptPhone             String?
+  receiptAddress           String?
+  receiptFacebook          String?
+  receiptInstagram         String?
+  receiptTiktok            String?
+  receiptYoutube           String?
+  receiptWhatsapp          String?
+  receiptX                 String?
+  receiptTelegram          String?
+  receiptSnapchat          String?
+  receiptLinkedin          String?
+  receiptWebsite           String?
+  cashVaultEnabled         Boolean                    @default(false)
+  cashVaultScope           String?                    @db.VarChar(20)
+  cashVaultCycleId         String?
+  electronicWalletsEnabled Boolean                    @default(false)
+  electronicWalletsScope   String?                    @db.VarChar(20)
+  electronicWalletsCycleId String?
+  lastCustomerNumber       Int                        @default(0)
+  branches                 Branch[]
+  BranchNotification       BranchNotification[]
+  CashAuditLog             CashAuditLog[]
+  CashMovement             CashMovement[]
+  CashShift                CashShift[]
+  CashVaultMovement        CashVaultMovement[]
+  catalogNameRegistry      CatalogNameRegistry[]
+  customers                Customer[]
+  ElectronicWalletMovement ElectronicWalletMovement[]
+  Expense                  Expense[]
+  ExpenseAuditLog          ExpenseAuditLog[]
+  inventoryCounts          InventoryCount[]
+  products                 Product[]
+  productCategories        ProductCategory[]
+  Purchase                 Purchase[]
+  PurchaseAuditLog         PurchaseAuditLog[]
+  Recipe                   Recipe[]
+  RecipeAuditLog           RecipeAuditLog[]
+  roles                    Role[]
+  sales                    Sale[]
+  saleReturns              SaleReturn[]
+  SaleReturnSettlement     SaleReturnSettlement[]
+  StockTransfer            StockTransfer[]
+  StockTransferOrder       StockTransferOrder[]
+  Supplier                 Supplier[]
+  SupplierPayment          SupplierPayment[]
+  auditLogs                TenantAuditLog[]
+  invitations              TenantInvitation[]
+  memberships              TenantMembership[]
+  TenantSubscription       TenantSubscription?
+  TenantSubscriptionModule TenantSubscriptionModule[]
+  WasteRecord              WasteRecord[]
+}
+
+model Branch {
+  id                                                                         String                     @id @default(cuid())
+  tenantId                                                                   String
+  name                                                                       String
+  createdAt                                                                  DateTime                   @default(now()) @db.Timestamptz(6)
+  updatedAt                                                                  DateTime                   @default(now()) @updatedAt @db.Timestamptz(6)
+  tenant                                                                     Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "Branch_tenant_fkey")
+  memberships                                                                BranchMembership[]
+  BranchNotification                                                         BranchNotification[]
+  CashAuditLog                                                               CashAuditLog[]
+  CashMovement                                                               CashMovement[]
+  CashShift                                                                  CashShift[]
+  CashVaultMovement                                                          CashVaultMovement[]
+  ElectronicWalletMovement                                                   ElectronicWalletMovement[]
+  Expense                                                                    Expense[]
+  ExpenseAuditLog                                                            ExpenseAuditLog[]
+  inventoryCounts                                                            InventoryCount[]
+  inventoryMovements                                                         InventoryMovement[]
+  productAssignments                                                         ProductBranch[]
+  productCategories                                                          ProductCategoryBranch[]
+  ProductionBatch                                                            ProductionBatch[]
+  Purchase                                                                   Purchase[]
+  PurchaseAuditLog                                                           PurchaseAuditLog[]
+  RecipeAuditLog                                                             RecipeAuditLog[]
+  sales                                                                      Sale[]
+  saleReturns                                                                SaleReturn[]
+  SaleReturnSettlement                                                       SaleReturnSettlement[]
+  StockTransfer_StockTransfer_destinationBranchId_tenantIdToBranch           StockTransfer[]            @relation("StockTransfer_destinationBranchId_tenantIdToBranch")
+  StockTransfer_StockTransfer_sourceBranchId_tenantIdToBranch                StockTransfer[]            @relation("StockTransfer_sourceBranchId_tenantIdToBranch")
+  StockTransferOrder_StockTransferOrder_destinationBranchId_tenantIdToBranch StockTransferOrder[]       @relation("StockTransferOrder_destinationBranchId_tenantIdToBranch")
+  StockTransferOrder_StockTransferOrder_sourceBranchId_tenantIdToBranch      StockTransferOrder[]       @relation("StockTransferOrder_sourceBranchId_tenantIdToBranch")
+  SupplierPayment                                                            SupplierPayment[]
+  invitations                                                                TenantInvitation[]
+  WasteRecord                                                                WasteRecord[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, name], map: "Branch_tenant_name_key")
+}
+
+model TenantMembership {
+  id               String             @id @default(cuid())
+  userId           String
+  tenantId         String
+  status           MembershipStatus   @default(PENDING)
+  createdAt        DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime           @default(now()) @updatedAt @db.Timestamptz(6)
+  branchAccessMode BranchAccessMode   @default(SELECTED_BRANCHES)
+  branchAccess     BranchMembership[]
+  roles            MembershipRole[]
+  auditEvents      TenantAuditLog[]
+  tenant           Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "TenantMembership_tenant_fkey")
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade, map: "TenantMembership_user_fkey")
+
+  @@unique([id, tenantId], map: "TenantMembership_id_tenant_key")
+  @@unique([userId, tenantId], map: "TenantMembership_user_tenant_key")
+  @@index([tenantId])
+}
+
+model BranchMembership {
+  id           String           @id @default(cuid())
+  membershipId String
+  tenantId     String
+  branchId     String
+  createdAt    DateTime         @default(now()) @db.Timestamptz(6)
+  branch       Branch           @relation(fields: [branchId, tenantId], references: [id, tenantId], onDelete: Cascade, map: "BranchMembership_branch_tenant_fkey")
+  membership   TenantMembership @relation(fields: [membershipId, tenantId], references: [id, tenantId], onDelete: Cascade, map: "BranchMembership_membership_tenant_fkey")
+
+  @@unique([membershipId, branchId], map: "BranchMembership_membership_branch_key")
+  @@index([tenantId, branchId])
+  @@index([membershipId, tenantId])
+}
+
+model Role {
+  id                 String                 @id @default(cuid())
+  tenantId           String
+  name               String
+  description        String?
+  createdAt          DateTime               @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime               @default(now()) @updatedAt @db.Timestamptz(6)
+  isInviteAssignable Boolean                @default(false)
+  memberships        MembershipRole[]
+  tenant             Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "Role_tenant_fkey")
+  invitations        TenantInvitation[]
+  permissions        TenantRolePermission[]
+
+  @@unique([id, tenantId], map: "Role_id_tenant_key")
+  @@unique([tenantId, name], map: "Role_tenant_name_key")
+  @@index([tenantId])
+}
+
+model TenantPermission {
+  id              String                 @id @default(cuid())
+  key             String                 @unique
+  description     String
+  supportEligible Boolean                @default(false)
+  createdAt       DateTime               @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime               @default(now()) @updatedAt @db.Timestamptz(6)
+  roles           TenantRolePermission[]
+}
+
+model TenantRolePermission {
+  id           String           @id @default(cuid())
+  roleId       String
+  permissionId String
+  createdAt    DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime         @default(now()) @updatedAt @db.Timestamptz(6)
+  permission   TenantPermission @relation(fields: [permissionId], references: [id], onDelete: Cascade, map: "TenantRolePermission_permission_fkey")
+  role         Role             @relation(fields: [roleId], references: [id], onDelete: Cascade, map: "TenantRolePermission_role_fkey")
+
+  @@unique([roleId, permissionId], map: "TenantRolePermission_role_permission_key")
+  @@index([permissionId])
+}
+
+model MembershipRole {
+  id           String           @id @default(cuid())
+  membershipId String
+  tenantId     String
+  roleId       String
+  createdAt    DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime         @default(now()) @updatedAt @db.Timestamptz(6)
+  membership   TenantMembership @relation(fields: [membershipId, tenantId], references: [id, tenantId], onDelete: Cascade, map: "MembershipRole_membership_tenant_fkey")
+  role         Role             @relation(fields: [roleId, tenantId], references: [id, tenantId], onDelete: Cascade, map: "MembershipRole_role_tenant_fkey")
+
+  @@unique([membershipId, roleId], map: "MembershipRole_membership_role_key")
+  @@index([roleId, tenantId], map: "MembershipRole_role_tenant_idx")
+  @@index([tenantId, membershipId], map: "MembershipRole_tenant_membership_idx")
+}
+
+model PlatformRole {
+  id          String                   @id @default(cuid())
+  key         String                   @unique
+  name        String                   @unique
+  description String?
+  createdAt   DateTime                 @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime                 @default(now()) @updatedAt @db.Timestamptz(6)
+  permissions PlatformRolePermission[]
+  users       UserPlatformRole[]
+}
+
+model PlatformPermission {
+  id          String                   @id @default(cuid())
+  key         String                   @unique
+  description String
+  createdAt   DateTime                 @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime                 @default(now()) @updatedAt @db.Timestamptz(6)
+  roles       PlatformRolePermission[]
+}
+
+model UserPlatformRole {
+  userId         String
+  platformRoleId String
+  createdAt      DateTime     @default(now()) @db.Timestamptz(6)
+  platformRole   PlatformRole @relation(fields: [platformRoleId], references: [id], onDelete: Cascade, map: "UserPlatformRole_role_fkey")
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade, map: "UserPlatformRole_user_fkey")
+
+  @@id([userId, platformRoleId])
+  @@index([platformRoleId])
+}
+
+model PlatformRolePermission {
+  platformRoleId       String
+  platformPermissionId String
+  createdAt            DateTime           @default(now()) @db.Timestamptz(6)
+  platformPermission   PlatformPermission @relation(fields: [platformPermissionId], references: [id], onDelete: Cascade, map: "PlatformRolePermission_permission_fkey")
+  platformRole         PlatformRole       @relation(fields: [platformRoleId], references: [id], onDelete: Cascade, map: "PlatformRolePermission_role_fkey")
+
+  @@id([platformRoleId, platformPermissionId])
+  @@index([platformPermissionId], map: "PlatformRolePermission_permissionId_idx")
+}
+
+model PlatformOwnershipState {
+  singleton   Boolean @id @default(true)
+  initialized Boolean @default(false)
+}
+
+model PlatformOwnerRegistry {
+  singleton   Boolean  @id @default(true)
+  ownerUserId String   @unique
+  assignedAt  DateTime @default(now()) @db.Timestamptz(6)
+  owner       User     @relation(fields: [ownerUserId], references: [id])
+}
+
+model PlatformAuditLog {
+  id          String   @id
+  actorUserId String   @db.VarChar(255)
+  action      String   @db.VarChar(100)
+  targetType  String   @db.VarChar(100)
+  targetId    String?  @db.VarChar(255)
+  outcome     String   @db.VarChar(32)
+  metadata    Json?
+  occurredAt  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([actorUserId, occurredAt])
+  @@index([targetType, targetId, occurredAt])
+  @@index([action, occurredAt])
+}
+
+model TenantInvitation {
+  id                  String    @id @default(cuid())
+  tokenHash           String    @unique @db.Char(64)
+  email               String
+  emailNormalized     String
+  tenantId            String
+  roleId              String
+  invitedByUserId     String
+  createdAt           DateTime  @default(now()) @db.Timestamptz(6)
+  expiresAt           DateTime  @db.Timestamptz(6)
+  revokedAt           DateTime? @db.Timestamptz(6)
+  acceptedAt          DateTime? @db.Timestamptz(6)
+  rolePermissionsHash String    @db.Char(64)
+  branchId            String?
+  isInitialOwner      Boolean   @default(false)
+  branch              Branch?   @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "TenantInvitation_branch_tenant_fk")
+  invitedBy           User      @relation("InvitationIssuer", fields: [invitedByUserId], references: [id], map: "tenant_invitation_issuer_fk")
+  role                Role      @relation(fields: [roleId, tenantId], references: [id, tenantId], map: "tenant_invitation_role_tenant_fk")
+  tenant              Tenant    @relation(fields: [tenantId], references: [id], map: "tenant_invitation_tenant_fk")
+
+  @@index([tenantId, createdAt])
+  @@index([emailNormalized, tenantId])
+  @@index([expiresAt])
+  @@index([branchId])
+}
+
+model LocalActivationChallenge {
+  id         String    @id @db.VarChar(36)
+  deviceId   String    @db.VarChar(43)
+  codeHash   String    @db.Char(64)
+  expiresAt  DateTime  @db.Timestamptz(6)
+  consumedAt DateTime? @db.Timestamptz(6)
+  attempts   Int       @default(0)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([deviceId, createdAt])
+  @@index([expiresAt])
+}
+
+model Product {
+  id                String                  @id @default(cuid())
+  tenantId          String
+  sku               String
+  name              String
+  description       String?
+  price             Decimal                 @db.Decimal(12, 2)
+  isActive          Boolean                 @default(true)
+  createdByUserId   String
+  createdAt         DateTime                @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime                @default(now()) @updatedAt @db.Timestamptz(6)
+  type              ProductType             @default(FINISHED_GOOD)
+  barcode           String?                 @db.VarChar(128)
+  baseUnit          String                  @default("piece") @db.VarChar(24)
+  unitCost          Decimal                 @default(0) @db.Decimal(18, 6)
+  reorderLevel      Decimal                 @default(0) @db.Decimal(18, 6)
+  categoryId        String?
+  takeawayPrice     Decimal?                @db.Decimal(12, 2)
+  dineInPrice       Decimal?                @db.Decimal(12, 2)
+  deliveryPrice     Decimal?                @db.Decimal(12, 2)
+  countItems        InventoryCountItem[]
+  movements         InventoryMovement[]
+  category          ProductCategory?        @relation(fields: [categoryId, tenantId], references: [id, tenantId])
+  createdBy         User                    @relation(fields: [createdByUserId], references: [id], map: "Product_creator_fkey")
+  tenant            Tenant                  @relation(fields: [tenantId], references: [id], map: "Product_tenant_fkey")
+  branchAssignments ProductBranch[]
+  unitConversions   ProductUnitConversion[]
+  PurchaseItem      PurchaseItem[]
+  Recipe            Recipe?
+  RecipeItem        RecipeItem[]
+  saleItems         SaleItem[]
+  returnItems       SaleReturnItem[]
+  StockTransfer     StockTransfer[]
+  WasteRecord       WasteRecord[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, sku], map: "Product_tenant_sku_key")
+  @@index([tenantId, isActive, name])
+  @@index([categoryId])
+  @@index([tenantId, type], map: "Product_tenant_type_idx")
+  @@index([tenantId, type, name], map: "Product_tenant_type_name_idx")
+}
+
+model ProductCategory {
+  id           String                  @id
+  tenantId     String
+  name         String
+  createdAt    DateTime                @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime                @default(now()) @updatedAt @db.Timestamptz(6)
+  categoryType ProductCategoryType     @default(SALES)
+  products     Product[]
+  tenant       Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branches     ProductCategoryBranch[]
+
+  @@unique([tenantId, categoryType, name])
+  @@unique([id, tenantId])
+}
+
+model CatalogNameRegistry {
+  tenantId       String
+  normalizedName String
+  entityType     String @db.VarChar(16)
+  entityId       String
+  tenant         Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, normalizedName])
+  @@unique([tenantId, entityType, entityId])
+}
+
+model ProductCategoryBranch {
+  tenantId   String
+  categoryId String
+  branchId   String
+  createdAt  DateTime        @default(now()) @db.Timestamptz(6)
+  branch     Branch          @relation(fields: [branchId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  category   ProductCategory @relation(fields: [categoryId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@id([tenantId, categoryId, branchId])
+  @@index([tenantId, branchId, categoryId])
+}
+
+model ProductBranch {
+  tenantId           String
+  productId          String
+  branchId           String
+  createdAt          DateTime            @default(now()) @db.Timestamptz(6)
+  inventoryMovements InventoryMovement[]
+  branch             Branch              @relation(fields: [branchId, tenantId], references: [id, tenantId], onDelete: Cascade)
+  product            Product             @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Cascade)
+
+  @@id([tenantId, productId, branchId])
+  @@index([tenantId, branchId, productId])
+}
+
+model InventoryMovement {
+  id                      String                @id @default(cuid())
+  tenantId                String
+  branchId                String
+  productId               String
+  actorUserId             String
+  quantityDelta           Decimal               @db.Decimal(18, 6)
+  reason                  String                @db.VarChar(500)
+  createdAt               DateTime              @default(now()) @db.Timestamptz(6)
+  saleId                  String?
+  purchaseItemId          String?
+  saleReturnId            String?
+  stockTransferId         String?
+  movementType            InventoryMovementType @default(ADJUSTMENT)
+  quantityBefore          Decimal               @default(0) @db.Decimal(18, 6)
+  quantityAfter           Decimal               @default(0) @db.Decimal(18, 6)
+  productionBatchId       String?
+  wasteRecordId           String?
+  stockCountId            String?
+  reversalOfMovementId    String?
+  actor                   User                  @relation(fields: [actorUserId], references: [id], map: "InventoryMovement_actor_fkey")
+  branch                  Branch                @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "InventoryMovement_branch_tenant_fkey")
+  stockCount              InventoryCount?       @relation(fields: [stockCountId, tenantId], references: [id, tenantId], map: "InventoryMovement_count_tenant_fkey")
+  product                 Product               @relation(fields: [productId, tenantId], references: [id, tenantId], map: "InventoryMovement_product_tenant_fkey")
+  ProductionBatch         ProductionBatch?      @relation(fields: [productionBatchId, tenantId], references: [id, tenantId], map: "InventoryMovement_production_tenant_fkey")
+  PurchaseItem            PurchaseItem?         @relation(fields: [purchaseItemId, tenantId], references: [id, tenantId], map: "InventoryMovement_purchaseItem_tenant_fkey")
+  InventoryMovement       InventoryMovement?    @relation("InventoryMovementToInventoryMovement", fields: [reversalOfMovementId], references: [id], onDelete: Restrict, map: "InventoryMovement_reversal_fkey")
+  other_InventoryMovement InventoryMovement[]   @relation("InventoryMovementToInventoryMovement")
+  SaleReturn              SaleReturn?           @relation(fields: [saleReturnId, tenantId], references: [id, tenantId], map: "InventoryMovement_sale_return_tenant_fkey")
+  sale                    Sale?                 @relation(fields: [saleId, tenantId], references: [id, tenantId], map: "InventoryMovement_sale_tenant_fkey")
+  StockTransfer           StockTransfer?        @relation(fields: [stockTransferId, tenantId], references: [id, tenantId], map: "InventoryMovement_stock_transfer_tenant_fkey")
+  productBranch           ProductBranch         @relation(fields: [tenantId, productId, branchId], references: [tenantId, productId, branchId])
+  WasteRecord             WasteRecord?          @relation(fields: [wasteRecordId, tenantId], references: [id, tenantId], map: "InventoryMovement_waste_tenant_fkey")
+
+  @@unique([purchaseItemId, tenantId], map: "InventoryMovement_purchaseItem_key")
+  @@unique([saleReturnId, productId, tenantId], map: "InventoryMovement_sale_return_product_key")
+  @@unique([stockTransferId, branchId, productId, tenantId], map: "InventoryMovement_transfer_branch_product_key")
+  @@index([actorUserId, createdAt], map: "InventoryMovement_actor_created_idx")
+  @@index([saleReturnId, tenantId], map: "InventoryMovement_sale_return_tenant_idx")
+  @@index([saleId, tenantId], map: "InventoryMovement_sale_tenant_idx")
+  @@index([tenantId, branchId, productId, createdAt], map: "InventoryMovement_tenant_branch_product_created_idx")
+  @@index([stockTransferId, tenantId], map: "InventoryMovement_transfer_tenant_idx")
+}
+
+model Sale {
+  id                 String              @id
+  tenantId           String
+  branchId           String
+  actorUserId        String
+  invoiceNumber      String              @db.VarChar(64)
+  idempotencyKey     String              @db.VarChar(128)
+  requestHash        String              @db.Char(64)
+  status             SaleStatus          @default(COMPLETED)
+  paymentMethod      SalePaymentMethod
+  subtotal           Decimal             @db.Decimal(12, 2)
+  discount           Decimal             @default(0) @db.Decimal(12, 2)
+  total              Decimal             @db.Decimal(12, 2)
+  createdAt          DateTime            @default(now()) @db.Timestamptz(6)
+  cashShiftId        String?
+  customerId         String?
+  surcharge          Decimal             @default(0) @db.Decimal(12, 2)
+  customerName       String?             @db.VarChar(200)
+  adjustmentReason   String?             @db.VarChar(200)
+  cashReceived       Decimal?            @db.Decimal(12, 2)
+  changeDue          Decimal?            @db.Decimal(12, 2)
+  orderType          SaleOrderType       @default(TAKEAWAY)
+  customerPhone      String?             @db.VarChar(40)
+  deliveryAddress    String?             @db.VarChar(500)
+  tableNumber        String?             @db.VarChar(40)
+  orderNote          String?             @db.VarChar(300)
+  deliveryFee        Decimal             @default(0) @db.Decimal(12, 2)
+  replacesSaleId     String?             @unique
+  voidedAt           DateTime?           @db.Timestamptz(6)
+  voidReason         String?             @db.VarChar(500)
+  voidedByUserId     String?
+  voidIdempotencyKey String?             @db.VarChar(128)
+  voidRequestHash    String?             @db.Char(64)
+  inventoryMovements InventoryMovement[]
+  actor              User                @relation(fields: [actorUserId], references: [id], map: "Sale_actor_fkey")
+  branch             Branch              @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "Sale_branch_tenant_fkey")
+  CashShift          CashShift?          @relation(fields: [cashShiftId, tenantId, branchId], references: [id, tenantId, branchId], map: "Sale_cash_shift_tenant_fkey")
+  customer           Customer?           @relation(fields: [customerId, tenantId], references: [id, tenantId], map: "Sale_customer_tenant_fkey")
+  replacementOf      Sale?               @relation("SaleReplacement", fields: [replacesSaleId], references: [id], onDelete: Restrict)
+  replacements       Sale?               @relation("SaleReplacement")
+  tenant             Tenant              @relation(fields: [tenantId], references: [id], map: "Sale_tenant_fkey")
+  voidedBy           User?               @relation("SaleVoider", fields: [voidedByUserId], references: [id], onDelete: Restrict)
+  items              SaleItem[]
+  returns            SaleReturn[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, branchId, voidedByUserId, voidIdempotencyKey])
+  @@unique([id, tenantId, branchId], map: "Sale_id_tenant_branch_key")
+  @@unique([tenantId, branchId, actorUserId, idempotencyKey], map: "Sale_tenant_branch_actor_idempotency_key")
+  @@unique([tenantId, invoiceNumber], map: "Sale_tenant_invoiceNumber_key")
+  @@index([actorUserId, createdAt], map: "Sale_actor_created_idx")
+  @@index([cashShiftId, tenantId], map: "Sale_cash_shift_tenant_idx")
+  @@index([tenantId, branchId, createdAt], map: "Sale_tenant_branch_created_idx")
+  @@index([tenantId, customerId], map: "Sale_tenant_customer_idx")
+  @@index([tenantId, branchId, orderType, createdAt], map: "Sale_tenant_orderType_created_idx")
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model Customer {
+  id              String       @id
+  tenantId        String
+  name            String       @db.VarChar(200)
+  phone           String?      @db.VarChar(40)
+  isActive        Boolean      @default(true)
+  createdByUserId String
+  createdAt       DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime     @default(now()) @updatedAt @db.Timestamptz(6)
+  address         String?      @db.VarChar(500)
+  customerNumber  Int
+  createdBy       User         @relation(fields: [createdByUserId], references: [id], map: "Customer_creator_fkey")
+  tenant          Tenant       @relation(fields: [tenantId], references: [id], map: "Customer_tenant_fkey")
+  sales           Sale[]
+  SaleReturn      SaleReturn[]
+
+  @@unique([tenantId, customerNumber], map: "Customer_tenant_customerNumber_key")
+  @@unique([id, tenantId], map: "Customer_id_tenant_key")
+  @@index([tenantId, name], map: "Customer_tenant_name_idx")
+}
+
+model SaleItem {
+  id          String           @id
+  tenantId    String
+  saleId      String
+  productId   String
+  productName String           @db.VarChar(200)
+  productSku  String           @db.VarChar(64)
+  quantity    Int
+  unitPrice   Decimal          @db.Decimal(12, 2)
+  lineTotal   Decimal          @db.Decimal(12, 2)
+  product     Product          @relation(fields: [productId, tenantId], references: [id, tenantId], map: "SaleItem_product_tenant_fkey")
+  sale        Sale             @relation(fields: [saleId, tenantId], references: [id, tenantId], map: "SaleItem_sale_tenant_fkey")
+  returns     SaleReturnItem[]
+
+  @@unique([id, tenantId], map: "SaleItem_id_tenant_key")
+  @@index([saleId, tenantId], map: "SaleItem_sale_tenant_idx")
+  @@index([tenantId, productId], map: "SaleItem_tenant_product_idx")
+}
+
+model ProductUnitConversion {
+  id           String   @id
+  tenantId     String
+  productId    String
+  unitCode     String   @db.VarChar(24)
+  factorToBase Decimal  @db.Decimal(18, 6)
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+  product      Product  @relation(fields: [productId, tenantId], references: [id, tenantId], map: "ProductUnitConversion_product_tenant_fkey")
+
+  @@unique([productId, unitCode], map: "ProductUnitConversion_id_product_unit_key")
+  @@index([tenantId, productId], map: "ProductUnitConversion_tenant_product_idx")
+}
+
+model InventoryCount {
+  id               String               @id
+  tenantId         String
+  branchId         String
+  createdByUserId  String
+  approvedByUserId String?
+  idempotencyKey   String               @db.VarChar(128)
+  requestHash      String               @db.Char(64)
+  status           InventoryCountStatus @default(DRAFT)
+  note             String?              @db.VarChar(500)
+  createdAt        DateTime             @default(now()) @db.Timestamptz(6)
+  approvedAt       DateTime?            @db.Timestamptz(6)
+  approvedBy       User?                @relation("InventoryCountApprover", fields: [approvedByUserId], references: [id], onDelete: Restrict, map: "InventoryCount_approver_fkey")
+  branch           Branch               @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "InventoryCount_branch_tenant_fkey")
+  createdBy        User                 @relation("InventoryCountCreator", fields: [createdByUserId], references: [id], map: "InventoryCount_creator_fkey")
+  tenant           Tenant               @relation(fields: [tenantId], references: [id], map: "InventoryCount_tenant_fkey")
+  items            InventoryCountItem[]
+  movements        InventoryMovement[]
+
+  @@unique([id, tenantId], map: "InventoryCount_id_tenant_key")
+  @@unique([tenantId, branchId, createdByUserId, idempotencyKey], map: "InventoryCount_tenant_branch_actor_idempotency_key")
+  @@index([tenantId, branchId, createdAt], map: "InventoryCount_tenant_branch_created_idx")
+}
+
+model InventoryCountItem {
+  id               String         @id
+  tenantId         String
+  countId          String
+  productId        String
+  expectedQuantity Decimal        @db.Decimal(18, 6)
+  countedQuantity  Decimal        @db.Decimal(18, 6)
+  difference       Decimal        @db.Decimal(18, 6)
+  count            InventoryCount @relation(fields: [countId, tenantId], references: [id, tenantId], map: "InventoryCountItem_count_tenant_fkey")
+  product          Product        @relation(fields: [productId, tenantId], references: [id, tenantId], map: "InventoryCountItem_product_tenant_fkey")
+
+  @@unique([countId, productId, tenantId], map: "InventoryCountItem_count_product_key")
+  @@index([tenantId, productId], map: "InventoryCountItem_tenant_product_idx")
+}
+
+model SaleReturn {
+  id                   String                @id
+  tenantId             String
+  branchId             String
+  saleId               String
+  actorUserId          String
+  idempotencyKey       String                @db.VarChar(128)
+  requestHash          String                @db.Char(64)
+  reason               String                @db.VarChar(500)
+  refundAmount         Decimal               @db.Decimal(12, 2)
+  refundStatus         String                @default("PENDING") @db.VarChar(16)
+  createdAt            DateTime              @default(now()) @db.Timestamptz(6)
+  customerId           String?
+  InventoryMovement    InventoryMovement[]
+  actor                User                  @relation(fields: [actorUserId], references: [id], map: "SaleReturn_actor_fkey")
+  branch               Branch                @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "SaleReturn_branch_tenant_fkey")
+  Customer             Customer?             @relation(fields: [customerId, tenantId], references: [id, tenantId], map: "SaleReturn_customer_tenant_fkey")
+  sale                 Sale                  @relation(fields: [saleId, tenantId, branchId], references: [id, tenantId, branchId], map: "SaleReturn_sale_tenant_branch_fkey")
+  tenant               Tenant                @relation(fields: [tenantId], references: [id], map: "SaleReturn_tenant_fkey")
+  items                SaleReturnItem[]
+  SaleReturnSettlement SaleReturnSettlement?
+
+  @@unique([id, tenantId, branchId], map: "SaleReturn_id_tenant_branch_key")
+  @@unique([id, tenantId], map: "SaleReturn_id_tenant_key")
+  @@unique([tenantId, branchId, actorUserId, idempotencyKey], map: "SaleReturn_tenant_branch_actor_idempotency_key")
+  @@index([actorUserId, createdAt], map: "SaleReturn_actor_created_idx")
+  @@index([saleId, tenantId], map: "SaleReturn_sale_tenant_idx")
+  @@index([tenantId, branchId, createdAt], map: "SaleReturn_tenant_branch_created_idx")
+  @@index([tenantId, customerId], map: "SaleReturn_tenant_customer_idx")
+}
+
+model SaleReturnItem {
+  id              String     @id
+  tenantId        String
+  saleReturnId    String
+  saleItemId      String
+  productId       String
+  quantity        Int
+  restockQuantity Decimal    @default(0) @db.Decimal(18, 6)
+  product         Product    @relation(fields: [productId, tenantId], references: [id, tenantId], map: "SaleReturnItem_product_tenant_fkey")
+  saleReturn      SaleReturn @relation(fields: [saleReturnId, tenantId], references: [id, tenantId], map: "SaleReturnItem_return_tenant_fkey")
+  saleItem        SaleItem   @relation(fields: [saleItemId, tenantId], references: [id, tenantId], map: "SaleReturnItem_sale_item_tenant_fkey")
+
+  @@unique([id, tenantId], map: "SaleReturnItem_id_tenant_key")
+  @@unique([saleReturnId, saleItemId, tenantId], map: "SaleReturnItem_return_sale_item_key")
+  @@index([tenantId, productId], map: "SaleReturnItem_tenant_product_idx")
+}
+
+model TenantAuditLog {
+  id                 String           @id
+  tenantId           String
+  actorUserId        String
+  targetMembershipId String
+  action             String           @db.VarChar(100)
+  metadata           Json?
+  occurredAt         DateTime         @default(now()) @db.Timestamptz(6)
+  actor              User             @relation(fields: [actorUserId], references: [id], map: "TenantAuditLog_actor_fkey")
+  targetMembership   TenantMembership @relation(fields: [targetMembershipId, tenantId], references: [id, tenantId], map: "TenantAuditLog_membership_tenant_fkey")
+  tenant             Tenant           @relation(fields: [tenantId], references: [id], map: "TenantAuditLog_tenant_fkey")
+
+  @@index([tenantId, occurredAt])
+  @@index([actorUserId, occurredAt])
+  @@index([targetMembershipId, tenantId, occurredAt], map: "TenantAuditLog_targetMembership_tenant_occurred_idx")
+}
+
+model InvitationAcceptanceRateLimit {
+  keyHash         String   @id @db.Char(64)
+  windowStartedAt DateTime @db.Timestamptz(6)
+  requestCount    Int
+  updatedAt       DateTime @db.Timestamptz(6)
+
+  @@index([updatedAt])
+}
+
+model SupportAccessAuditLog {
+  id            String   @id @default(cuid())
+  grantId       String
+  actorUserId   String
+  tenantId      String
+  action        String   @db.VarChar(100)
+  permissionKey String?  @db.VarChar(200)
+  reason        String   @db.VarChar(1000)
+  resource      String?  @db.VarChar(500)
+  occurredAt    DateTime @default(now()) @db.Timestamptz(6)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model BranchNotification {
+  id                 String             @id
+  tenantId           String
+  branchId           String
+  userId             String
+  transferOrderId    String
+  type               String             @db.VarChar(32)
+  readAt             DateTime?          @db.Timestamptz(6)
+  createdAt          DateTime           @default(now()) @db.Timestamptz(6)
+  Branch             Branch             @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "BranchNotification_branch_fkey")
+  StockTransferOrder StockTransferOrder @relation(fields: [transferOrderId, tenantId], references: [id, tenantId], map: "BranchNotification_order_fkey")
+  Tenant             Tenant             @relation(fields: [tenantId], references: [id], map: "BranchNotification_tenant_fkey")
+  User               User               @relation(fields: [userId], references: [id], onDelete: Cascade, map: "BranchNotification_user_fkey")
+
+  @@unique([tenantId, userId, transferOrderId, type], map: "BranchNotification_user_order_type_key")
+  @@index([tenantId, branchId, userId, readAt, createdAt(sort: Desc)], map: "BranchNotification_user_branch_unread_created_idx")
+}
+
+model CashAuditLog {
+  id          String     @id
+  tenantId    String
+  branchId    String
+  cashShiftId String?
+  actorUserId String?
+  action      String     @db.VarChar(100)
+  metadata    Json?
+  occurredAt  DateTime   @default(now()) @db.Timestamptz(6)
+  User        User?      @relation(fields: [actorUserId], references: [id], onDelete: Restrict, map: "CashAuditLog_actor_fkey")
+  Branch      Branch     @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "CashAuditLog_branch_tenant_fkey")
+  CashShift   CashShift? @relation(fields: [cashShiftId, tenantId, branchId], references: [id, tenantId, branchId], map: "CashAuditLog_shift_tenant_fkey")
+  Tenant      Tenant     @relation(fields: [tenantId], references: [id], map: "CashAuditLog_tenant_fkey")
+
+  @@index([cashShiftId, tenantId, occurredAt], map: "CashAuditLog_shift_tenant_occurred_idx")
+  @@index([tenantId, branchId, occurredAt], map: "CashAuditLog_tenant_branch_occurred_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model CashMovement {
+  id             String           @id
+  tenantId       String
+  branchId       String
+  cashShiftId    String
+  actorUserId    String
+  idempotencyKey String           @db.VarChar(128)
+  requestHash    String           @db.Char(64)
+  type           CashMovementType
+  amount         Decimal          @db.Decimal(12, 2)
+  reason         String           @db.VarChar(500)
+  createdAt      DateTime         @default(now()) @db.Timestamptz(6)
+  User           User             @relation(fields: [actorUserId], references: [id], map: "CashMovement_actor_fkey")
+  Branch         Branch           @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "CashMovement_branch_tenant_fkey")
+  CashShift      CashShift        @relation(fields: [cashShiftId, tenantId, branchId], references: [id, tenantId, branchId], map: "CashMovement_shift_tenant_fkey")
+  Tenant         Tenant           @relation(fields: [tenantId], references: [id], map: "CashMovement_tenant_fkey")
+
+  @@unique([tenantId, cashShiftId, actorUserId, idempotencyKey], map: "CashMovement_tenant_shift_actor_key")
+  @@index([tenantId, branchId, cashShiftId, createdAt], map: "CashMovement_tenant_branch_shift_created_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model CashShift {
+  id                                  String                 @id
+  tenantId                            String
+  branchId                            String
+  openedByUserId                      String
+  closedByUserId                      String?
+  status                              CashShiftStatus        @default(OPEN)
+  openingCash                         Decimal                @db.Decimal(12, 2)
+  expectedCash                        Decimal?               @db.Decimal(12, 2)
+  countedCash                         Decimal?               @db.Decimal(12, 2)
+  discrepancy                         Decimal?               @db.Decimal(12, 2)
+  openedAt                            DateTime               @default(now()) @db.Timestamptz(6)
+  closedAt                            DateTime?              @db.Timestamptz(6)
+  vaultDeposit                        Decimal                @default(0) @db.Decimal(12, 2)
+  cashierName                         String?                @db.VarChar(120)
+  autoCloseAt                         DateTime?              @db.Timestamptz(6)
+  autoClosed                          Boolean                @default(false)
+  CashAuditLog                        CashAuditLog[]
+  CashMovement                        CashMovement[]
+  Branch                              Branch                 @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "CashShift_branch_tenant_fkey")
+  User_CashShift_closedByUserIdToUser User?                  @relation("CashShift_closedByUserIdToUser", fields: [closedByUserId], references: [id], onDelete: Restrict, map: "CashShift_closer_fkey")
+  User_CashShift_openedByUserIdToUser User                   @relation("CashShift_openedByUserIdToUser", fields: [openedByUserId], references: [id], map: "CashShift_opener_fkey")
+  Tenant                              Tenant                 @relation(fields: [tenantId], references: [id], map: "CashShift_tenant_fkey")
+  Expense                             Expense[]
+  Sale                                Sale[]
+  SaleReturnSettlement                SaleReturnSettlement[]
+
+  @@unique([id, tenantId, branchId], map: "CashShift_id_tenant_branch_key")
+  @@unique([id, tenantId], map: "CashShift_id_tenant_key")
+  @@index([tenantId, branchId, openedAt], map: "CashShift_tenant_branch_opened_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model CashVaultMovement {
+  id               String                @id
+  tenantId         String
+  branchId         String
+  actorUserId      String
+  idempotencyKey   String                @db.VarChar(128)
+  requestHash      String                @db.Char(64)
+  type             CashVaultMovementType
+  sourceType       String                @db.VarChar(32)
+  sourceId         String?
+  amount           Decimal               @db.Decimal(12, 2)
+  reason           String                @db.VarChar(500)
+  createdAt        DateTime              @default(now()) @db.Timestamptz(6)
+  cashVaultCycleId String
+  User             User                  @relation(fields: [actorUserId], references: [id], map: "CashVaultMovement_actor_fkey")
+  Branch           Branch                @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "CashVaultMovement_branch_tenant_fkey")
+  Tenant           Tenant                @relation(fields: [tenantId], references: [id], map: "CashVaultMovement_tenant_fkey")
+
+  @@unique([tenantId, actorUserId, idempotencyKey], map: "CashVaultMovement_tenant_actor_idempotency_key")
+  @@index([tenantId, branchId, createdAt], map: "CashVaultMovement_tenant_branch_created_idx")
+  @@index([tenantId, cashVaultCycleId, branchId, createdAt], map: "CashVaultMovement_tenant_cycle_branch_created_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model ElectronicWalletMovement {
+  id             String   @id
+  tenantId       String
+  branchId       String
+  cycleId        String
+  actorUserId    String
+  idempotencyKey String   @db.VarChar(128)
+  requestHash    String   @db.Char(64)
+  walletType     String   @db.VarChar(24)
+  direction      String   @db.VarChar(8)
+  sourceType     String   @db.VarChar(24)
+  sourceId       String?
+  amount         Decimal  @db.Decimal(12, 2)
+  reason         String   @db.VarChar(500)
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  User           User     @relation(fields: [actorUserId], references: [id], map: "ElectronicWalletMovement_actor_fkey")
+  Branch         Branch   @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "ElectronicWalletMovement_branch_tenant_fkey")
+  Tenant         Tenant   @relation(fields: [tenantId], references: [id], map: "ElectronicWalletMovement_tenant_fkey")
+
+  @@unique([tenantId, actorUserId, idempotencyKey], map: "ElectronicWalletMovement_tenant_actor_idempotency_key")
+  @@index([tenantId, cycleId, walletType, branchId], map: "ElectronicWalletMovement_balance_idx")
+  @@index([tenantId, branchId, cycleId, createdAt(sort: Desc)], map: "ElectronicWalletMovement_history_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model Expense {
+  id                                String               @id
+  tenantId                          String
+  branchId                          String
+  cashShiftId                       String?
+  actorUserId                       String
+  idempotencyKey                    String               @db.VarChar(128)
+  requestHash                       String               @db.Char(64)
+  category                          String               @db.VarChar(100)
+  description                       String               @db.VarChar(500)
+  amount                            Decimal              @db.Decimal(12, 2)
+  method                            ExpensePaymentMethod
+  expenseDate                       DateTime             @default(dbgenerated("CURRENT_DATE")) @db.Date
+  status                            ExpenseStatus        @default(ACTIVE)
+  voidedByUserId                    String?
+  voidedAt                          DateTime?            @db.Timestamptz(6)
+  createdAt                         DateTime             @default(now()) @db.Timestamptz(6)
+  cashSource                        ExpenseCashSource?
+  walletCycleId                     String?
+  User_Expense_actorUserIdToUser    User                 @relation("Expense_actorUserIdToUser", fields: [actorUserId], references: [id], map: "Expense_actor_fkey")
+  Branch                            Branch               @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "Expense_branch_tenant_fkey")
+  CashShift                         CashShift?           @relation(fields: [cashShiftId, tenantId, branchId], references: [id, tenantId, branchId], map: "Expense_shift_tenant_fkey")
+  Tenant                            Tenant               @relation(fields: [tenantId], references: [id], map: "Expense_tenant_fkey")
+  User_Expense_voidedByUserIdToUser User?                @relation("Expense_voidedByUserIdToUser", fields: [voidedByUserId], references: [id], onDelete: Restrict, map: "Expense_voider_fkey")
+  ExpenseAuditLog                   ExpenseAuditLog[]
+
+  @@unique([id, tenantId, branchId], map: "Expense_id_tenant_branch_key")
+  @@unique([id, tenantId], map: "Expense_id_tenant_key")
+  @@unique([tenantId, actorUserId, idempotencyKey], map: "Expense_tenant_actor_idempotency_key")
+  @@index([tenantId, branchId, category], map: "Expense_tenant_branch_category_idx")
+  @@index([tenantId, branchId, expenseDate], map: "Expense_tenant_branch_date_idx")
+  @@index([tenantId, cashShiftId], map: "Expense_tenant_shift_idx")
+}
+
+model ExpenseAuditLog {
+  id          String   @id
+  tenantId    String
+  branchId    String
+  expenseId   String
+  actorUserId String
+  action      String   @db.VarChar(100)
+  metadata    Json?
+  occurredAt  DateTime @default(now()) @db.Timestamptz(6)
+  User        User     @relation(fields: [actorUserId], references: [id], map: "ExpenseAuditLog_actor_fkey")
+  Branch      Branch   @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "ExpenseAuditLog_branch_tenant_fkey")
+  Expense     Expense  @relation(fields: [expenseId, tenantId], references: [id, tenantId], map: "ExpenseAuditLog_expense_tenant_fkey")
+  Tenant      Tenant   @relation(fields: [tenantId], references: [id], map: "ExpenseAuditLog_tenant_fkey")
+
+  @@index([expenseId, tenantId, occurredAt], map: "ExpenseAuditLog_expense_tenant_occurred_idx")
+  @@index([tenantId, branchId, occurredAt], map: "ExpenseAuditLog_tenant_branch_occurred_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model PlatformModule {
+  key                      String                     @id @db.VarChar(80)
+  name                     String                     @db.VarChar(100)
+  description              String                     @default("") @db.VarChar(500)
+  monthlyPrice             Decimal                    @default(0) @db.Decimal(12, 2)
+  annualPrice              Decimal                    @default(0) @db.Decimal(12, 2)
+  lifetimePrice            Decimal                    @default(0) @db.Decimal(12, 2)
+  isActive                 Boolean                    @default(true)
+  isAvailable              Boolean                    @default(true)
+  createdAt                DateTime                   @default(now()) @db.Timestamptz(6)
+  updatedAt                DateTime                   @default(now()) @db.Timestamptz(6)
+  SubscriptionPlanModule   SubscriptionPlanModule[]
+  TenantSubscriptionModule TenantSubscriptionModule[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model ProductionBatch {
+  id                String              @id
+  tenantId          String
+  branchId          String
+  recipeId          String
+  actorUserId       String
+  idempotencyKey    String              @db.VarChar(128)
+  requestHash       String              @db.Char(64)
+  batchQuantity     Int
+  status            String              @default("COMPLETED") @db.VarChar(16)
+  createdAt         DateTime            @default(now()) @db.Timestamptz(6)
+  InventoryMovement InventoryMovement[]
+  User              User                @relation(fields: [actorUserId], references: [id], map: "ProductionBatch_actor_fkey")
+  Branch            Branch              @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "ProductionBatch_branch_tenant_fkey")
+  Recipe            Recipe              @relation(fields: [recipeId, tenantId], references: [id, tenantId], map: "ProductionBatch_recipe_tenant_fkey")
+
+  @@unique([id, tenantId], map: "ProductionBatch_id_tenant_key")
+  @@unique([tenantId, actorUserId, idempotencyKey], map: "ProductionBatch_tenant_actor_idempotency_key")
+  @@index([tenantId, branchId, createdAt], map: "ProductionBatch_tenant_branch_created_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model Purchase {
+  id                                   String             @id
+  tenantId                             String
+  branchId                             String
+  supplierId                           String
+  createdByUserId                      String
+  receivedByUserId                     String?
+  receiptNumber                        String             @db.VarChar(64)
+  supplierInvoiceNumber                String?            @db.VarChar(100)
+  idempotencyKey                       String             @db.VarChar(128)
+  requestHash                          String             @db.Char(64)
+  status                               PurchaseStatus     @default(DRAFT)
+  subtotal                             Decimal            @db.Decimal(12, 2)
+  receivedAt                           DateTime?          @db.Timestamptz(6)
+  createdAt                            DateTime           @default(now()) @db.Timestamptz(6)
+  Branch                               Branch             @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "Purchase_branch_tenant_fkey")
+  User_Purchase_createdByUserIdToUser  User               @relation("Purchase_createdByUserIdToUser", fields: [createdByUserId], references: [id], map: "Purchase_creator_fkey")
+  User_Purchase_receivedByUserIdToUser User?              @relation("Purchase_receivedByUserIdToUser", fields: [receivedByUserId], references: [id], onDelete: Restrict, map: "Purchase_receiver_fkey")
+  Supplier                             Supplier           @relation(fields: [supplierId, tenantId], references: [id, tenantId], map: "Purchase_supplier_tenant_fkey")
+  Tenant                               Tenant             @relation(fields: [tenantId], references: [id], map: "Purchase_tenant_fkey")
+  PurchaseAuditLog                     PurchaseAuditLog[]
+  PurchaseItem                         PurchaseItem[]
+  SupplierPayment                      SupplierPayment[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, branchId, createdByUserId, idempotencyKey], map: "Purchase_idempotency_key")
+  @@unique([tenantId, supplierId, supplierInvoiceNumber], map: "Purchase_supplier_invoice_key")
+  @@unique([tenantId, receiptNumber], map: "Purchase_tenant_receiptNumber_key")
+  @@index([tenantId, branchId, createdAt], map: "Purchase_tenant_branch_created_idx")
+  @@index([tenantId, supplierId, createdAt], map: "Purchase_tenant_supplier_created_idx")
+}
+
+model PurchaseAuditLog {
+  id          String   @id
+  tenantId    String
+  branchId    String
+  purchaseId  String
+  actorUserId String
+  action      String   @db.VarChar(100)
+  metadata    Json?
+  occurredAt  DateTime @default(now()) @db.Timestamptz(6)
+  User        User     @relation(fields: [actorUserId], references: [id], map: "PurchaseAuditLog_actor_fkey")
+  Branch      Branch   @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "PurchaseAuditLog_branch_tenant_fkey")
+  Purchase    Purchase @relation(fields: [purchaseId, tenantId], references: [id, tenantId], map: "PurchaseAuditLog_purchase_tenant_fkey")
+  Tenant      Tenant   @relation(fields: [tenantId], references: [id], map: "PurchaseAuditLog_tenant_fkey")
+
+  @@index([actorUserId, occurredAt], map: "PurchaseAuditLog_actor_occurred_idx")
+  @@index([purchaseId, tenantId, occurredAt], map: "PurchaseAuditLog_purchase_tenant_occurred_idx")
+  @@index([tenantId, branchId, occurredAt], map: "PurchaseAuditLog_tenant_branch_occurred_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model PurchaseItem {
+  id                String             @id
+  tenantId          String
+  purchaseId        String
+  productId         String
+  productName       String             @db.VarChar(200)
+  productSku        String             @db.VarChar(64)
+  quantity          Decimal            @db.Decimal(18, 6)
+  unitCost          Decimal            @db.Decimal(12, 2)
+  lineTotal         Decimal            @db.Decimal(12, 2)
+  unitCode          String             @default("piece") @db.VarChar(24)
+  baseQuantity      Decimal            @db.Decimal(18, 6)
+  baseUnitCost      Decimal            @db.Decimal(18, 6)
+  InventoryMovement InventoryMovement?
+  Product           Product            @relation(fields: [productId, tenantId], references: [id, tenantId], map: "PurchaseItem_product_tenant_fkey")
+  Purchase          Purchase           @relation(fields: [purchaseId, tenantId], references: [id, tenantId], map: "PurchaseItem_purchase_tenant_fkey")
+
+  @@unique([id, tenantId])
+  @@unique([purchaseId, productId], map: "PurchaseItem_purchase_product_key")
+  @@index([tenantId, productId], map: "PurchaseItem_tenant_product_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model Recipe {
+  id              String            @id
+  tenantId        String
+  productId       String
+  yieldQuantity   Int
+  createdByUserId String
+  createdAt       DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime          @default(now()) @db.Timestamptz(6)
+  ProductionBatch ProductionBatch[]
+  User            User              @relation(fields: [createdByUserId], references: [id], map: "Recipe_creator_fkey")
+  Product         Product           @relation(fields: [productId, tenantId], references: [id, tenantId], map: "Recipe_product_fkey")
+  Tenant          Tenant            @relation(fields: [tenantId], references: [id], map: "Recipe_tenant_fkey")
+  RecipeItem      RecipeItem[]
+
+  @@unique([id, tenantId], map: "Recipe_id_tenant_key")
+  @@unique([productId, tenantId], map: "Recipe_product_tenant_key")
+  @@index([tenantId], map: "Recipe_tenant_idx")
+}
+
+model RecipeAuditLog {
+  id          String   @id
+  tenantId    String
+  branchId    String
+  action      String   @db.VarChar(100)
+  actorUserId String
+  metadata    Json?
+  occurredAt  DateTime @default(now()) @db.Timestamptz(6)
+  User        User     @relation(fields: [actorUserId], references: [id], map: "RecipeAuditLog_actor_fkey")
+  Branch      Branch   @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "RecipeAuditLog_branch_tenant_fkey")
+  Tenant      Tenant   @relation(fields: [tenantId], references: [id], map: "RecipeAuditLog_tenant_fkey")
+
+  @@index([tenantId, branchId, occurredAt], map: "RecipeAuditLog_tenant_branch_occurred_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model RecipeItem {
+  id           String  @id
+  tenantId     String
+  recipeId     String
+  ingredientId String
+  quantity     Decimal @db.Decimal(18, 6)
+  wastePercent Decimal @default(0) @db.Decimal(5, 2)
+  unitCode     String  @default("piece") @db.VarChar(24)
+  baseQuantity Decimal @db.Decimal(18, 6)
+  Product      Product @relation(fields: [ingredientId, tenantId], references: [id, tenantId], map: "RecipeItem_ingredient_tenant_fkey")
+  Recipe       Recipe  @relation(fields: [recipeId, tenantId], references: [id, tenantId], onDelete: Cascade, map: "RecipeItem_recipe_tenant_fkey")
+
+  @@unique([recipeId, tenantId, ingredientId], map: "RecipeItem_recipe_ingredient_key")
+  @@index([tenantId, ingredientId], map: "RecipeItem_tenant_ingredient_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model SaleReturnSettlement {
+  id             String               @id
+  tenantId       String
+  branchId       String
+  saleReturnId   String
+  cashShiftId    String?
+  actorUserId    String
+  idempotencyKey String               @db.VarChar(128)
+  requestHash    String               @db.Char(64)
+  amount         Decimal              @db.Decimal(12, 2)
+  method         CashSettlementMethod
+  reference      String?              @db.VarChar(200)
+  settledAt      DateTime             @default(now()) @db.Timestamptz(6)
+  User           User                 @relation(fields: [actorUserId], references: [id], map: "SaleReturnSettlement_actor_fkey")
+  Branch         Branch               @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "SaleReturnSettlement_branch_tenant_fkey")
+  SaleReturn     SaleReturn           @relation(fields: [saleReturnId, tenantId, branchId], references: [id, tenantId, branchId], map: "SaleReturnSettlement_return_tenant_fkey")
+  CashShift      CashShift?           @relation(fields: [cashShiftId, tenantId, branchId], references: [id, tenantId, branchId], map: "SaleReturnSettlement_shift_tenant_fkey")
+  Tenant         Tenant               @relation(fields: [tenantId], references: [id], map: "SaleReturnSettlement_tenant_fkey")
+
+  @@unique([saleReturnId, tenantId, branchId], map: "SaleReturnSettlement_return_tenant_key")
+  @@unique([tenantId, saleReturnId, actorUserId, idempotencyKey], map: "SaleReturnSettlement_tenant_return_actor_idempotency_key")
+  @@index([tenantId, branchId, settledAt], map: "SaleReturnSettlement_tenant_branch_settled_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model StockTransfer {
+  id                                                        String              @id
+  tenantId                                                  String
+  sourceBranchId                                            String
+  destinationBranchId                                       String
+  productId                                                 String
+  actorUserId                                               String
+  idempotencyKey                                            String              @db.VarChar(128)
+  requestHash                                               String              @db.Char(64)
+  quantity                                                  Decimal             @db.Decimal(18, 6)
+  status                                                    StockTransferStatus @default(IN_TRANSIT)
+  note                                                      String?             @db.VarChar(500)
+  createdAt                                                 DateTime            @default(now()) @db.Timestamptz(6)
+  unitCode                                                  String              @default("piece") @db.VarChar(24)
+  baseQuantity                                              Decimal             @db.Decimal(18, 6)
+  receivedQuantity                                          Decimal             @default(0) @db.Decimal(18, 6)
+  returnedQuantity                                          Decimal             @default(0) @db.Decimal(18, 6)
+  resolvedByUserId                                          String?
+  resolvedAt                                                DateTime?           @db.Timestamptz(6)
+  resolutionNote                                            String?             @db.VarChar(500)
+  orderId                                                   String
+  lineNumber                                                Int                 @default(0)
+  InventoryMovement                                         InventoryMovement[]
+  User_StockTransfer_actorUserIdToUser                      User                @relation("StockTransfer_actorUserIdToUser", fields: [actorUserId], references: [id], map: "StockTransfer_actor_fkey")
+  Branch_StockTransfer_destinationBranchId_tenantIdToBranch Branch              @relation("StockTransfer_destinationBranchId_tenantIdToBranch", fields: [destinationBranchId, tenantId], references: [id, tenantId], map: "StockTransfer_destinationBranchId_fkey")
+  StockTransferOrder                                        StockTransferOrder  @relation(fields: [orderId, tenantId], references: [id, tenantId], map: "StockTransfer_orderId_tenant_fkey")
+  Product                                                   Product             @relation(fields: [productId, tenantId], references: [id, tenantId], map: "StockTransfer_product_tenant_fkey")
+  User_StockTransfer_resolvedByUserIdToUser                 User?               @relation("StockTransfer_resolvedByUserIdToUser", fields: [resolvedByUserId], references: [id], onDelete: Restrict, map: "StockTransfer_resolver_fkey")
+  Branch_StockTransfer_sourceBranchId_tenantIdToBranch      Branch              @relation("StockTransfer_sourceBranchId_tenantIdToBranch", fields: [sourceBranchId, tenantId], references: [id, tenantId], map: "StockTransfer_sourceBranchId_fkey")
+  Tenant                                                    Tenant              @relation(fields: [tenantId], references: [id], map: "StockTransfer_tenant_fkey")
+
+  @@unique([id, tenantId], map: "StockTransfer_id_tenant_key")
+  @@unique([tenantId, orderId, lineNumber], map: "StockTransfer_order_line_key")
+  @@unique([tenantId, actorUserId, idempotencyKey], map: "StockTransfer_tenant_actor_idempotency_key")
+  @@index([tenantId, createdAt], map: "StockTransfer_tenant_created_idx")
+  @@index([tenantId, orderId, createdAt], map: "StockTransfer_tenant_order_created_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model StockTransferOrder {
+  id                                                             String               @id
+  tenantId                                                       String
+  sourceBranchId                                                 String
+  destinationBranchId                                            String
+  actorUserId                                                    String
+  idempotencyKey                                                 String               @db.VarChar(128)
+  requestHash                                                    String               @db.Char(64)
+  note                                                           String?              @db.VarChar(500)
+  createdAt                                                      DateTime             @default(now()) @db.Timestamptz(6)
+  BranchNotification                                             BranchNotification[]
+  StockTransfer                                                  StockTransfer[]
+  User                                                           User                 @relation(fields: [actorUserId], references: [id], map: "StockTransferOrder_actor_fkey")
+  Branch_StockTransferOrder_destinationBranchId_tenantIdToBranch Branch               @relation("StockTransferOrder_destinationBranchId_tenantIdToBranch", fields: [destinationBranchId, tenantId], references: [id, tenantId], map: "StockTransferOrder_destinationBranch_fkey")
+  Branch_StockTransferOrder_sourceBranchId_tenantIdToBranch      Branch               @relation("StockTransferOrder_sourceBranchId_tenantIdToBranch", fields: [sourceBranchId, tenantId], references: [id, tenantId], map: "StockTransferOrder_sourceBranch_fkey")
+  Tenant                                                         Tenant               @relation(fields: [tenantId], references: [id], map: "StockTransferOrder_tenant_fkey")
+
+  @@unique([id, tenantId], map: "StockTransferOrder_id_tenant_key")
+  @@unique([tenantId, actorUserId, idempotencyKey], map: "StockTransferOrder_tenant_actor_idempotency_key")
+  @@index([tenantId, destinationBranchId, createdAt(sort: Desc)], map: "StockTransferOrder_tenant_destination_created_idx")
+  @@index([tenantId, sourceBranchId, createdAt(sort: Desc)], map: "StockTransferOrder_tenant_source_created_idx")
+}
+
+model SubscriptionAuditLog {
+  id          String   @id
+  tenantId    String?
+  actorUserId String
+  action      String   @db.VarChar(100)
+  metadata    Json?
+  occurredAt  DateTime @default(now()) @db.Timestamptz(6)
+  User        User     @relation(fields: [actorUserId], references: [id], map: "SubscriptionAuditLog_actor_fkey")
+
+  @@index([tenantId, occurredAt], map: "SubscriptionAuditLog_tenant_occurred_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model SubscriptionPlan {
+  id                     String                   @id
+  name                   String                   @db.VarChar(100)
+  period                 PlanPeriod
+  price                  Decimal                  @db.Decimal(12, 2)
+  trialDays              Int                      @default(0)
+  isActive               Boolean                  @default(true)
+  createdAt              DateTime                 @default(now()) @db.Timestamptz(6)
+  discountPercent        Decimal                  @default(0) @db.Decimal(5, 2)
+  promotionEndsAt        DateTime?                @db.Timestamptz(6)
+  updatedAt              DateTime                 @default(now()) @db.Timestamptz(6)
+  SubscriptionPlanModule SubscriptionPlanModule[]
+  TenantSubscription     TenantSubscription[]
+
+  @@unique([name, period], map: "SubscriptionPlan_period_name_key")
+}
+
+model SubscriptionPlanModule {
+  planId           String
+  moduleKey        String           @db.VarChar(80)
+  createdAt        DateTime         @default(now()) @db.Timestamptz(6)
+  PlatformModule   PlatformModule   @relation(fields: [moduleKey], references: [key], map: "SubscriptionPlanModule_module_fkey")
+  SubscriptionPlan SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Cascade, map: "SubscriptionPlanModule_plan_fkey")
+
+  @@id([planId, moduleKey])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model Supplier {
+  id        String     @id
+  tenantId  String
+  name      String     @db.VarChar(200)
+  phone     String?    @db.VarChar(40)
+  email     String?    @db.VarChar(320)
+  address   String?    @db.VarChar(500)
+  isActive  Boolean    @default(true)
+  createdAt DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime   @default(now()) @db.Timestamptz(6)
+  Purchase  Purchase[]
+  Tenant    Tenant     @relation(fields: [tenantId], references: [id], map: "Supplier_tenant_fkey")
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, name], map: "Supplier_tenant_name_key")
+  @@index([tenantId, isActive, name], map: "Supplier_tenant_active_name_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model SupplierPayment {
+  id             String                @id
+  tenantId       String
+  branchId       String
+  purchaseId     String
+  actorUserId    String
+  idempotencyKey String                @db.VarChar(128)
+  requestHash    String                @db.Char(64)
+  amount         Decimal               @db.Decimal(12, 2)
+  method         SupplierPaymentMethod
+  createdAt      DateTime              @default(now()) @db.Timestamptz(6)
+  User           User                  @relation(fields: [actorUserId], references: [id], map: "SupplierPayment_actor_fkey")
+  Branch         Branch                @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "SupplierPayment_branch_tenant_fkey")
+  Purchase       Purchase              @relation(fields: [purchaseId, tenantId], references: [id, tenantId], map: "SupplierPayment_purchase_tenant_fkey")
+  Tenant         Tenant                @relation(fields: [tenantId], references: [id], map: "SupplierPayment_tenant_fkey")
+
+  @@unique([tenantId, purchaseId, idempotencyKey], map: "SupplierPayment_purchase_idempotency_key")
+  @@index([tenantId, branchId, createdAt], map: "SupplierPayment_tenant_branch_created_idx")
+  @@index([tenantId, purchaseId, createdAt], map: "SupplierPayment_tenant_purchase_created_idx")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model TenantSubscription {
+  id               String             @id
+  tenantId         String             @unique(map: "TenantSubscription_tenant_key")
+  planId           String
+  status           SubscriptionStatus
+  trialEndsAt      DateTime?          @db.Timestamptz(6)
+  currentPeriodEnd DateTime?          @db.Timestamptz(6)
+  suspendedAt      DateTime?          @db.Timestamptz(6)
+  cancelledAt      DateTime?          @db.Timestamptz(6)
+  createdAt        DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime           @default(now()) @db.Timestamptz(6)
+  priceSnapshot    Decimal            @db.Decimal(12, 2)
+  SubscriptionPlan SubscriptionPlan   @relation(fields: [planId], references: [id], map: "TenantSubscription_plan_fkey")
+  Tenant           Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "TenantSubscription_tenant_fkey")
+
+  @@index([status])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model TenantSubscriptionModule {
+  tenantId           String
+  moduleKey          String         @db.VarChar(80)
+  moduleNameSnapshot String         @db.VarChar(100)
+  priceSnapshot      Decimal        @db.Decimal(12, 2)
+  createdAt          DateTime       @default(now()) @db.Timestamptz(6)
+  PlatformModule     PlatformModule @relation(fields: [moduleKey], references: [key], map: "TenantSubscriptionModule_module_fkey")
+  Tenant             Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade, map: "TenantSubscriptionModule_tenant_fkey")
+
+  @@id([tenantId, moduleKey])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model WasteRecord {
+  id                                    String              @id
+  tenantId                              String
+  branchId                              String
+  productId                             String
+  actorUserId                           String
+  idempotencyKey                        String              @db.VarChar(128)
+  requestHash                           String              @db.Char(64)
+  quantity                              Decimal             @db.Decimal(18, 6)
+  reason                                String              @db.VarChar(500)
+  costImpact                            Decimal             @db.Decimal(12, 2)
+  status                                WasteStatus         @default(ACTIVE)
+  voidedByUserId                        String?
+  voidedAt                              DateTime?           @db.Timestamptz(6)
+  createdAt                             DateTime            @default(now()) @db.Timestamptz(6)
+  unitCode                              String              @default("piece") @db.VarChar(24)
+  baseQuantity                          Decimal             @db.Decimal(18, 6)
+  InventoryMovement                     InventoryMovement[]
+  User_WasteRecord_actorUserIdToUser    User                @relation("WasteRecord_actorUserIdToUser", fields: [actorUserId], references: [id], map: "WasteRecord_actor_fkey")
+  Branch                                Branch              @relation(fields: [branchId, tenantId], references: [id, tenantId], map: "WasteRecord_branch_tenant_fkey")
+  Product                               Product             @relation(fields: [productId, tenantId], references: [id, tenantId], map: "WasteRecord_product_tenant_fkey")
+  Tenant                                Tenant              @relation(fields: [tenantId], references: [id], map: "WasteRecord_tenant_fkey")
+  User_WasteRecord_voidedByUserIdToUser User?               @relation("WasteRecord_voidedByUserIdToUser", fields: [voidedByUserId], references: [id], onDelete: Restrict, map: "WasteRecord_voider_fkey")
+
+  @@unique([id, tenantId], map: "WasteRecord_id_tenant_key")
+  @@unique([tenantId, actorUserId, idempotencyKey], map: "WasteRecord_tenant_actor_idempotency_key")
+  @@index([tenantId, branchId, createdAt], map: "WasteRecord_tenant_branch_created_idx")
+}
+
 enum MembershipStatus {
   PENDING
   ACTIVE
@@ -74,6 +1383,7 @@ enum InventoryMovementType {
   TRANSFER_IN
   TRANSFER_OUT
   RETURN
+  FACTORY_RECEIPT
 }
 
 enum InventoryCountStatus {
@@ -82,644 +1392,80 @@ enum InventoryCountStatus {
   CANCELLED
 }
 
-model User {
-  id                    String             @id @default(cuid())
-  email                 String             @unique
-  emailNormalized       String             @unique
-  username              String             @unique
-  name                  String?
-  passwordHash          String?
-  status                UserStatus         @default(ACTIVE)
-  createdAt             DateTime           @default(now())
-  updatedAt             DateTime           @updatedAt
-  memberships           TenantMembership[]
-  platformRoles         UserPlatformRole[]
-  platformOwnerRegistry PlatformOwnerRegistry?
-  sentInvitations       TenantInvitation[] @relation("InvitationIssuer")
-  supportGrants         SupportAccessGrant[] @relation("SupportOperator")
-  approvedSupportGrants SupportAccessGrant[] @relation("SupportApprover")
-  createdProducts       Product[]
-  inventoryMovements    InventoryMovement[]
-  tenantAuditEvents     TenantAuditLog[]
-  sales                 Sale[]
-  createdCustomers      Customer[]
-  createdInventoryCounts InventoryCount[] @relation("InventoryCountCreator")
-  approvedInventoryCounts InventoryCount[] @relation("InventoryCountApprover")
-  saleReturns           SaleReturn[]
+enum CashMovementType {
+  CASH_IN
+  CASH_OUT
 }
 
-model Tenant {
-  id             String              @id @default(cuid())
-  name           String
-  receiptDisplayName String?
-  receiptLogoDataUrl String?          @db.Text
-  receiptPhone   String?
-  receiptAddress String?
-  receiptFacebook String?
-  receiptInstagram String?
-  receiptTiktok String?
-  receiptYoutube String?
-  receiptWhatsapp String?
-  receiptX String?
-  receiptTelegram String?
-  receiptSnapchat String?
-  receiptLinkedin String?
-  receiptWebsite String?
-  createdAt      DateTime            @default(now())
-  updatedAt      DateTime            @updatedAt
-  branches       Branch[]
-  memberships    TenantMembership[]
-  roles          Role[]
-  supportGrants  SupportAccessGrant[]
-  invitations    TenantInvitation[]
-  products       Product[]
-  productCategories ProductCategory[]
-  inventoryMovements InventoryMovement[]
-  auditLogs TenantAuditLog[]
-  sales     Sale[]
-  customers Customer[]
-  unitConversions ProductUnitConversion[]
-  inventoryCounts InventoryCount[]
-  saleReturns SaleReturn[]
+enum CashSettlementMethod {
+  CASH
+  CARD
+  BANK_TRANSFER
+  OTHER
+  INSTAPAY
+  WALLET
+  FAWRY
 }
 
-model Branch {
-  id        String   @id @default(cuid())
-  tenantId  String
-  name      String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  memberships BranchMembership[]
-  inventoryMovements InventoryMovement[]
-  sales              Sale[]
-  invitations        TenantInvitation[]
-  inventoryCounts    InventoryCount[]
-  saleReturns        SaleReturn[]
-  productCategories  ProductCategoryBranch[]
-  productAssignments ProductBranch[]
-
-  @@unique([tenantId, name])
-  @@unique([id, tenantId])
-  @@index([tenantId])
+enum CashShiftStatus {
+  OPEN
+  CLOSED
 }
 
-model TenantMembership {
-  id        String                 @id @default(cuid())
-  userId    String
-  tenantId  String
-  status    MembershipStatus       @default(PENDING)
-  branchAccessMode BranchAccessMode @default(SELECTED_BRANCHES)
-  createdAt DateTime               @default(now())
-  updatedAt DateTime               @updatedAt
-  user      User                   @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  tenant    Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  roles     MembershipRole[]
-  branchAccess BranchMembership[]
-  auditEvents TenantAuditLog[]
-
-  @@unique([userId, tenantId])
-  @@unique([id, tenantId])
-  @@index([tenantId])
+enum CashVaultMovementType {
+  CASH_IN
+  CASH_OUT
 }
 
-model BranchMembership {
-  id           String           @id @default(cuid())
-  membershipId String
-  tenantId     String
-  branchId     String
-  createdAt    DateTime         @default(now())
-  membership   TenantMembership @relation(fields: [membershipId, tenantId], references: [id, tenantId], onDelete: Cascade, onUpdate: Cascade)
-  branch       Branch           @relation(fields: [branchId, tenantId], references: [id, tenantId], onDelete: Cascade, onUpdate: Cascade)
-
-  @@unique([membershipId, branchId])
-  @@index([tenantId, branchId])
-  @@index([membershipId, tenantId])
+enum ExpenseCashSource {
+  SHIFT
+  VAULT
 }
 
-model Role {
-  id                String                 @id @default(cuid())
-  tenantId          String
-  name              String
-  description       String?
-  isInviteAssignable Boolean                @default(false)
-  createdAt         DateTime                 @default(now())
-  updatedAt         DateTime                 @updatedAt
-  tenant            Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  memberships       MembershipRole[]
-  permissions       TenantRolePermission[]
-  invitations       TenantInvitation[]
-
-  @@unique([tenantId, name])
-  @@unique([id, tenantId])
-  @@index([tenantId])
+enum ExpensePaymentMethod {
+  CASH
+  CARD
+  BANK_TRANSFER
+  OTHER
+  INSTAPAY
+  WALLET
+  FAWRY
 }
 
-model TenantPermission {
-  id                    String                       @id @default(cuid())
-  key                   String                       @unique
-  description           String
-  supportEligible       Boolean                      @default(false)
-  createdAt             DateTime                     @default(now())
-  updatedAt             DateTime                     @updatedAt
-  roles                 TenantRolePermission[]
-  supportGrantAllowlist SupportAccessGrantPermission[]
+enum ExpenseStatus {
+  ACTIVE
+  VOIDED
 }
 
-model TenantRolePermission {
-  id           String           @id @default(cuid())
-  roleId       String
-  permissionId String
-  createdAt    DateTime         @default(now())
-  updatedAt    DateTime         @updatedAt
-  role         Role             @relation(fields: [roleId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  permission   TenantPermission @relation(fields: [permissionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-
-  @@unique([roleId, permissionId])
-  @@index([permissionId])
+enum PlanPeriod {
+  MONTHLY
+  ANNUAL
+  LIFETIME
 }
 
-model MembershipRole {
-  id           String           @id @default(cuid())
-  membershipId String
-  tenantId     String
-  roleId       String
-  createdAt    DateTime         @default(now())
-  updatedAt    DateTime         @updatedAt
-  membership   TenantMembership @relation(fields: [membershipId, tenantId], references: [id, tenantId], onDelete: Cascade, onUpdate: Cascade)
-  role         Role             @relation(fields: [roleId, tenantId], references: [id, tenantId], onDelete: Cascade, onUpdate: Cascade)
-
-  @@unique([membershipId, roleId])
-  @@index([tenantId, membershipId])
-  @@index([roleId, tenantId])
+enum PurchaseStatus {
+  DRAFT
+  RECEIVED
+  CANCELLED
 }
 
-model PlatformRole {
-  id          String                   @id @default(cuid())
-  key         String                   @unique
-  name        String                   @unique
-  description String?
-  createdAt   DateTime                 @default(now())
-  updatedAt   DateTime                 @updatedAt
-  users       UserPlatformRole[]
-  permissions PlatformRolePermission[]
+enum StockTransferStatus {
+  COMPLETED
+  IN_TRANSIT
+  RECEIVED
+  RECEIVED_WITH_VARIANCE
+  REJECTED
 }
 
-model PlatformPermission {
-  id          String                   @id @default(cuid())
-  key         String                   @unique
-  description String
-  createdAt   DateTime                 @default(now())
-  updatedAt   DateTime                 @updatedAt
-  roles       PlatformRolePermission[]
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  EXPIRED
+  SUSPENDED
+  CANCELLED
 }
 
-model UserPlatformRole {
-  userId        String
-  platformRoleId String
-  createdAt     DateTime     @default(now())
-  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  platformRole  PlatformRole @relation(fields: [platformRoleId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-
-  @@id([userId, platformRoleId])
-  @@index([platformRoleId])
-}
-
-model PlatformRolePermission {
-  platformRoleId     String
-  platformPermissionId String
-  createdAt          DateTime           @default(now())
-  platformRole       PlatformRole       @relation(fields: [platformRoleId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  platformPermission PlatformPermission @relation(fields: [platformPermissionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-
-  @@id([platformRoleId, platformPermissionId])
-  @@index([platformPermissionId])
-}
-
-model PlatformOwnershipState {
-  singleton   Boolean @id @default(true)
-  initialized Boolean @default(false)
-}
-
-model PlatformOwnerRegistry {
-  singleton   Boolean  @id @default(true)
-  ownerUserId String   @unique
-  assignedAt  DateTime @default(now()) @db.Timestamptz(6)
-  owner       User     @relation(fields: [ownerUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-}
-
-model PlatformAuditLog {
-  id          String   @id
-  actorUserId String   @db.VarChar(255)
-  action      String   @db.VarChar(100)
-  targetType  String   @db.VarChar(100)
-  targetId    String?  @db.VarChar(255)
-  outcome     String   @db.VarChar(32)
-  metadata    Json?    @db.JsonB
-  occurredAt  DateTime @default(now()) @db.Timestamptz(6)
-
-  @@index([actorUserId, occurredAt])
-  @@index([targetType, targetId, occurredAt])
-  @@index([action, occurredAt])
-}
-
-model TenantInvitation {
-  id                   String    @id @default(cuid())
-  tokenHash            String    @unique @db.Char(64)
-  email                String
-  emailNormalized      String
-  tenantId             String
-  roleId               String
-  branchId             String?
-  isInitialOwner       Boolean   @default(false)
-  rolePermissionsHash  String    @db.Char(64)
-  invitedByUserId      String
-  createdAt            DateTime  @default(now()) @db.Timestamptz(6)
-  expiresAt            DateTime  @db.Timestamptz(6)
-  revokedAt            DateTime? @db.Timestamptz(6)
-  acceptedAt           DateTime? @db.Timestamptz(6)
-  tenant               Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  role                 Role      @relation(fields: [roleId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-  branch               Branch?   @relation(fields: [branchId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-  invitedBy            User      @relation("InvitationIssuer", fields: [invitedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-
-  @@index([tenantId, createdAt])
-  @@index([emailNormalized, tenantId])
-  @@index([expiresAt])
-}
-
-model LocalActivationChallenge {
-  id         String    @id @db.VarChar(36)
-  deviceId   String    @db.VarChar(43)
-  codeHash   String    @db.Char(64)
-  expiresAt  DateTime  @db.Timestamptz(6)
-  consumedAt DateTime? @db.Timestamptz(6)
-  attempts   Int       @default(0)
-  createdAt  DateTime  @default(now()) @db.Timestamptz(6)
-
-  @@index([deviceId, createdAt])
-  @@index([expiresAt])
-}
-
-model Product {
-  id          String   @id @default(cuid())
-  tenantId    String
-  sku         String
-  barcode     String?  @db.VarChar(128)
-  name        String
-  categoryId  String?
-  description String?
-  price       Decimal  @db.Decimal(12, 2)
-  type        ProductType @default(FINISHED_GOOD)
-  baseUnit    String   @default("piece") @db.VarChar(24)
-  unitCost    Decimal  @default(0) @db.Decimal(18, 6)
-  reorderLevel Decimal @default(0) @db.Decimal(18, 6)
-  isActive    Boolean  @default(true)
-  createdByUserId String
-  createdAt   DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
-  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  createdBy   User     @relation(fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  category    ProductCategory? @relation(fields: [categoryId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-  movements   InventoryMovement[]
-  saleItems   SaleItem[]
-  unitConversions ProductUnitConversion[]
-  countItems  InventoryCountItem[]
-  returnItems SaleReturnItem[]
-  branchAssignments ProductBranch[]
-
-  @@unique([tenantId, sku])
-  @@unique([tenantId, barcode])
-  @@unique([id, tenantId])
-  @@index([tenantId, isActive, name])
-  @@index([tenantId, type, name])
-  @@index([categoryId])
-}
-
-model ProductCategory {
-  id        String   @id
-  tenantId  String
-  name      String
-  categoryType ProductCategoryType @default(SALES)
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @db.Timestamptz(6)
-  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  products  Product[]
-  branches  ProductCategoryBranch[]
-
-  @@unique([tenantId, categoryType, name])
-  @@unique([id, tenantId])
-}
-
-model ProductCategoryBranch {
-  tenantId   String
-  categoryId String
-  branchId   String
-  createdAt  DateTime @default(now()) @db.Timestamptz(6)
-  category   ProductCategory @relation(fields: [categoryId, tenantId], references: [id, tenantId], onDelete: Cascade, onUpdate: Cascade)
-  branch     Branch          @relation(fields: [branchId, tenantId], references: [id, tenantId], onDelete: Cascade, onUpdate: Cascade)
-
-  @@id([tenantId, categoryId, branchId])
-  @@index([tenantId, branchId, categoryId])
-}
-
-model ProductBranch {
-  tenantId String
-  productId String
-  branchId String
-  createdAt DateTime @default(now()) @db.Timestamptz(6)
-  product Product @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Cascade, onUpdate: Cascade)
-  branch Branch @relation(fields: [branchId, tenantId], references: [id, tenantId], onDelete: Cascade, onUpdate: Cascade)
-  inventoryMovements InventoryMovement[]
-
-  @@id([tenantId, productId, branchId])
-  @@index([tenantId, branchId, productId])
-}
-
-model InventoryMovement {
-  id             String   @id @default(cuid())
-  tenantId       String
-  branchId       String
-  productId      String
-  actorUserId    String
-  quantityDelta  Decimal  @db.Decimal(18, 6)
-  movementType   InventoryMovementType @default(ADJUSTMENT)
-  quantityBefore Decimal  @default(0) @db.Decimal(18, 6)
-  quantityAfter  Decimal  @default(0) @db.Decimal(18, 6)
-  reason         String   @db.VarChar(500)
-  saleId         String?
-  saleReturnId   String?
-  productionBatchId String?
-  wasteRecordId  String?
-  stockCountId   String?
-  reversalOfMovementId String?
-  createdAt      DateTime @default(now()) @db.Timestamptz(6)
-  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  branch         Branch   @relation(fields: [branchId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-  product        Product  @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-  productBranch  ProductBranch @relation(fields: [tenantId, productId, branchId], references: [tenantId, productId, branchId], onDelete: Restrict, onUpdate: Cascade)
-  actor          User     @relation(fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  sale           Sale?    @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-  saleReturn     SaleReturn? @relation(fields: [saleReturnId, tenantId, branchId], references: [id, tenantId, branchId], onDelete: Restrict, onUpdate: Cascade)
-  stockCount     InventoryCount? @relation(fields: [stockCountId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-
-  @@index([tenantId, branchId, productId, createdAt])
-  @@index([actorUserId, createdAt])
-  @@index([saleId, tenantId])
-  @@index([stockCountId, tenantId])
-}
-
-model Sale {
-  id             String           @id
-  tenantId       String
-  branchId       String
-  actorUserId    String
-  invoiceNumber  String           @db.VarChar(64)
-  idempotencyKey String           @db.VarChar(128)
-  requestHash    String           @db.Char(64)
-  status         SaleStatus       @default(COMPLETED)
-  paymentMethod  SalePaymentMethod
-  subtotal       Decimal          @db.Decimal(12, 2)
-  discount       Decimal          @db.Decimal(12, 2)
-  surcharge      Decimal          @default(0) @db.Decimal(12, 2)
-  customerId     String?
-  customerName   String?          @db.VarChar(200)
-  customerPhone  String?          @db.VarChar(40)
-  deliveryAddress String?         @db.VarChar(500)
-  orderType      SaleOrderType    @default(TAKEAWAY)
-  tableNumber    String?          @db.VarChar(40)
-  orderNote      String?          @db.VarChar(300)
-  deliveryFee    Decimal          @default(0) @db.Decimal(12, 2)
-  adjustmentReason String?        @db.VarChar(200)
-  cashShiftId      String?
-  cashReceived     Decimal?         @db.Decimal(12, 2)
-  changeDue      Decimal?          @db.Decimal(12, 2)
-  total          Decimal          @db.Decimal(12, 2)
-  createdAt      DateTime         @default(now()) @db.Timestamptz(6)
-  tenant         Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  branch         Branch           @relation(fields: [branchId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-  actor          User             @relation(fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  customer       Customer?        @relation(fields: [customerId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-  items          SaleItem[]
-  inventoryMovements InventoryMovement[]
-  returns SaleReturn[]
-
-  @@unique([id, tenantId])
-  @@unique([tenantId, invoiceNumber])
-  @@unique([id, tenantId, branchId])
-  @@unique([tenantId, branchId, actorUserId, idempotencyKey])
-  @@index([tenantId, branchId, createdAt])
-  @@index([tenantId, branchId, orderType, createdAt])
-  @@index([actorUserId, createdAt])
-}
-
-model Customer {
-  id             String   @id
-  tenantId       String
-  name           String   @db.VarChar(200)
-  phone          String?  @db.VarChar(40)
-  address        String?  @db.VarChar(500)
-  isActive       Boolean  @default(true)
-  createdByUserId String
-  createdAt      DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt      DateTime @updatedAt @db.Timestamptz(6)
-  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  createdBy      User     @relation(fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  sales          Sale[]
-
-  @@unique([id, tenantId])
-  @@unique([tenantId, phone])
-  @@index([tenantId, name])
-}
-
-model SaleItem {
-  id          String   @id
-  tenantId    String
-  saleId      String
-  productId   String
-  productName String   @db.VarChar(200)
-  productSku  String   @db.VarChar(64)
-  quantity    Int
-  unitPrice   Decimal  @db.Decimal(12, 2)
-  lineTotal   Decimal  @db.Decimal(12, 2)
-  sale        Sale     @relation(fields: [saleId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-  product     Product  @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-  returns     SaleReturnItem[]
-
-  @@unique([id, tenantId])
-  @@index([saleId, tenantId])
-  @@index([tenantId, productId])
-}
-
-model ProductUnitConversion {
-  id           String   @id
-  tenantId     String
-  productId    String
-  unitCode     String   @db.VarChar(24)
-  factorToBase Decimal  @db.Decimal(18, 6)
-  createdAt    DateTime @default(now()) @db.Timestamptz(6)
-  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  product      Product  @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-
-  @@unique([productId, unitCode])
-  @@index([tenantId, productId])
-}
-
-model InventoryCount {
-  id               String               @id
-  tenantId         String
-  branchId         String
-  createdByUserId  String
-  approvedByUserId String?
-  idempotencyKey   String               @db.VarChar(128)
-  requestHash      String               @db.Char(64)
-  status           InventoryCountStatus @default(DRAFT)
-  note             String?              @db.VarChar(500)
-  createdAt        DateTime             @default(now()) @db.Timestamptz(6)
-  approvedAt       DateTime?            @db.Timestamptz(6)
-  tenant           Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  branch           Branch               @relation(fields: [branchId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-  createdBy        User                 @relation("InventoryCountCreator", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  approvedBy       User?                @relation("InventoryCountApprover", fields: [approvedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  items            InventoryCountItem[]
-  movements        InventoryMovement[]
-
-  @@unique([id, tenantId])
-  @@unique([tenantId, branchId, createdByUserId, idempotencyKey])
-  @@index([tenantId, branchId, createdAt])
-}
-
-model InventoryCountItem {
-  id               String   @id
-  tenantId         String
-  countId          String
-  productId        String
-  expectedQuantity Decimal  @db.Decimal(18, 6)
-  countedQuantity  Decimal  @db.Decimal(18, 6)
-  difference       Decimal  @db.Decimal(18, 6)
-  count            InventoryCount @relation(fields: [countId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-  product          Product  @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-
-  @@unique([countId, productId, tenantId])
-  @@index([tenantId, productId])
-}
-
-model SaleReturn {
-  id           String   @id
-  tenantId     String
-  branchId     String
-  saleId       String
-  actorUserId  String
-  idempotencyKey String @db.VarChar(128)
-  requestHash  String   @db.Char(64)
-  reason       String   @db.VarChar(500)
-  refundAmount Decimal  @db.Decimal(12, 2)
-  refundStatus String   @default("PENDING") @db.VarChar(16)
-  createdAt    DateTime @default(now()) @db.Timestamptz(6)
-  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  branch       Branch   @relation(fields: [branchId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-  sale         Sale     @relation(fields: [saleId, tenantId, branchId], references: [id, tenantId, branchId], onDelete: Restrict, onUpdate: Cascade)
-  actor        User     @relation(fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  items        SaleReturnItem[]
-  movements    InventoryMovement[]
-
-  @@unique([id, tenantId])
-  @@unique([id, tenantId, branchId])
-  @@unique([saleId, tenantId])
-  @@unique([tenantId, branchId, actorUserId, idempotencyKey])
-  @@index([tenantId, branchId, createdAt])
-}
-
-model SaleReturnItem {
-  id             String   @id
-  tenantId       String
-  saleReturnId   String
-  saleItemId     String
-  productId      String
-  quantity       Int
-  restockQuantity Decimal @default(0) @db.Decimal(18, 6)
-  saleReturn     SaleReturn @relation(fields: [saleReturnId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-  saleItem       SaleItem @relation(fields: [saleItemId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-  product        Product  @relation(fields: [productId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-
-  @@unique([saleReturnId, saleItemId, tenantId])
-  @@unique([id, tenantId])
-  @@index([tenantId, productId])
-}
-
-model TenantAuditLog {
-  id                  String           @id
-  tenantId            String
-  actorUserId          String
-  targetMembershipId   String
-  action               String           @db.VarChar(100)
-  metadata             Json?            @db.JsonB
-  occurredAt           DateTime         @default(now()) @db.Timestamptz(6)
-  tenant               Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  actor                User             @relation(fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  targetMembership     TenantMembership @relation(fields: [targetMembershipId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-
-  @@index([tenantId, occurredAt])
-  @@index([actorUserId, occurredAt])
-  @@index([targetMembershipId, tenantId, occurredAt])
-}
-
-model InvitationAcceptanceRateLimit {
-  keyHash         String   @id @db.Char(64)
-  windowStartedAt DateTime @db.Timestamptz(6)
-  requestCount    Int
-  updatedAt       DateTime @db.Timestamptz(6)
-
-  @@index([updatedAt])
-}
-
-model SupportAccessGrant {
-  id                String                       @id @default(cuid())
-  supportUserId     String
-  approvedByUserId  String
-  tenantId          String
-  reason            String                       @db.VarChar(1000)
-  startsAt          DateTime                     @default(now())
-  expiresAt         DateTime
-  revokedAt         DateTime?
-  createdAt         DateTime                     @default(now())
-  updatedAt         DateTime                     @updatedAt
-  supportUser       User                         @relation("SupportOperator", fields: [supportUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  approvedBy        User                         @relation("SupportApprover", fields: [approvedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  tenant            Tenant                       @relation(fields: [tenantId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  permissions       SupportAccessGrantPermission[]
-  auditLogs         SupportAccessAuditLog[]
-
-  @@unique([id, tenantId])
-  @@index([supportUserId, tenantId, expiresAt])
-  @@index([tenantId])
-  @@index([approvedByUserId])
-}
-
-model SupportAccessGrantPermission {
-  grantId      String
-  permissionId String
-  createdAt    DateTime         @default(now())
-  grant        SupportAccessGrant @relation(fields: [grantId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  permission   TenantPermission @relation(fields: [permissionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-
-  @@id([grantId, permissionId])
-  @@index([permissionId])
-}
-
-model SupportAccessAuditLog {
-  id           String            @id @default(cuid())
-  grantId      String
-  actorUserId  String
-  tenantId     String
-  action       String            @db.VarChar(100)
-  permissionKey String?          @db.VarChar(200)
-  reason       String            @db.VarChar(1000)
-  resource     String?           @db.VarChar(500)
-  occurredAt   DateTime          @default(now())
-  grant        SupportAccessGrant @relation(fields: [grantId, tenantId], references: [id, tenantId], onDelete: Restrict, onUpdate: Cascade)
-
-  @@index([tenantId, occurredAt])
-  @@index([grantId, occurredAt])
-  @@index([actorUserId, occurredAt])
+enum WasteStatus {
+  ACTIVE
+  VOIDED
 }
