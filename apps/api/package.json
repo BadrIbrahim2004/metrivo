@@ -5,11 +5,11 @@
   "type": "commonjs",
   "scripts": {
     "build": "nest build",
-    "start": "node dist/main.js",
+    "start": "node dist/src/main.js",
     "start:dev": "nest start --watch",
-    "start:prod": "node dist/main.js",
+    "start:prod": "node dist/src/main.js",
     "start:activation": "node dist/src/activation-main.js",
-    "test": "npm run test:compile && node --test .test-build/test/authorization.guard.test.js .test-build/test/health.controller.test.js .test-build/test/support-access.service.test.js .test-build/test/platform-administration.service.test.js .test-build/test/invitation.service.test.js .test-build/test/invitation.controller.test.js .test-build/test/product.service.test.js .test-build/test/product.controller.test.js .test-build/test/sales.service.test.js .test-build/test/sales.controller.test.js .test-build/test/procurement.service.test.js .test-build/test/procurement.controller.test.js .test-build/test/recipes.service.test.js .test-build/test/stock-transfers.service.test.js .test-build/test/inventory-units.test.js .test-build/test/receipt-settings.controller.test.js .test-build/test/branch-access.service.test.js .test-build/test/branch-access.controller.test.js .test-build/test/tenant-staff.service.test.js .test-build/test/tenant-staff.controller.test.js .test-build/test/auth/authentication.guard.test.js .test-build/test/auth/auth.service.test.js .test-build/test/auth/login.dto.test.js .test-build/test/local-activation.service.test.js",
+    "test": "npm run test:compile && node --test .test-build/test/authorization.guard.test.js .test-build/test/health.controller.test.js .test-build/test/support-access.service.test.js .test-build/test/platform-administration.service.test.js .test-build/test/subscriptions.service.test.js .test-build/test/invitation.service.test.js .test-build/test/invitation.controller.test.js .test-build/test/product.service.test.js .test-build/test/product.controller.test.js .test-build/test/sales.service.test.js .test-build/test/sales.controller.test.js .test-build/test/expense.service.test.js .test-build/test/electronic-wallet.service.test.js .test-build/test/procurement.service.test.js .test-build/test/procurement.controller.test.js .test-build/test/recipes.service.test.js .test-build/test/stock-transfers.service.test.js .test-build/test/inventory-units.test.js .test-build/test/receipt-settings.controller.test.js .test-build/test/branch-access.service.test.js .test-build/test/branch-access.controller.test.js .test-build/test/tenant-staff.service.test.js .test-build/test/tenant-staff.controller.test.js .test-build/test/auth/authentication.guard.test.js .test-build/test/auth/auth.service.test.js .test-build/test/auth/login.dto.test.js .test-build/test/auth/change-own-password.dto.test.js .test-build/test/local-activation.service.test.js",
     "test:postgres": "node test/run-postgres-integration.cjs",
     "test:compile": "tsc --project tsconfig.test.json",
     "prisma:generate": "prisma generate",
@@ -31,9 +31,24 @@
     "rxjs": "^7.8.2"
   },
   "devDependencies": {
-    "@nestjs/cli": "^11.0.24",
+    "@nestjs/cli": "^12.0.15",
     "@types/node": "^24.13.3",
     "prisma": "^6.19.0",
     "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "@nestjs/cli": {
+      "minimatch": "11.0.10"
+    },
+    "@prisma/config": {
+      "deepmerge-ts": "8.0.0",
+      "effect": "3.22.6"
+    }
+  },
+  "allowScripts": {
+    "@prisma/client@6.19.3": true,
+    "@prisma/engines@6.19.3": true,
+    "argon2@0.45.1": true,
+    "prisma@6.19.3": true
   }
 }
